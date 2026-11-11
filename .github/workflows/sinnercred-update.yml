@@ -1,0 +1,65 @@
+name: SinnerCred update jar
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'SinnerCred/build.gradle.kts'
+      - 'SinnerCred/settings.gradle.kts'
+      - 'SinnerCred/src/main/**'
+      - 'SinnerCred/src/test/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sinnercred-update-jar
+  cancel-in-progress: false
+
+jobs:
+  build-and-update-jar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: Build and test plugin
+        run: gradle -p SinnerCred build --no-daemon
+
+      - name: Prepare stable update jar
+        id: artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(find SinnerCred/build/libs -maxdepth 1 -type f -name 'SinnerCred-*.jar' -print -quit)"
+          test -n "$artifact"
+          version="${artifact##*/SinnerCred-}"
+          version="${version%.jar}"
+          cp "$artifact" SinnerCred/Update/SinnerCred.jar
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Commit updated jar
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add SinnerCred/Update/SinnerCred.jar
+          if git diff --cached --quiet; then
+            echo 'The update jar is already current.'
+            exit 0
+          fi
+          git commit -m "[SinnerCred-UPDATE] v${{ steps.artifact.outputs.version }}"
+          git push
