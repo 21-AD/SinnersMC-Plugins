@@ -1,0 +1,556 @@
+package dev.sinnerchat.animation;
+
+import dev.sinnerchat.SinnerChatPlugin;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.minimessage.tag.Tag;
+import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.metadata.IIOMetadata;
+import javax.imageio.stream.ImageInputStream;
+import java.awt.AlphaComposite;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
+
+public final class AnimatedGlyphService {
+    private static final Key ANIMATED_FONT = Key.key("sinnerchat", "animated");
+    private static final Key STATIC_FONT = Key.key("sinnerchat", "static");
+    private static final Key SPACER_FONT = Key.key("sinnerchat", "spacer");
+    private static final int FIRST_CODE_POINT = 0xE200;
+    private static final int SPACER_CODE_POINT = 0xF8FF;
+    private static final Pattern VALID_NAME = Pattern.compile("[a-z0-9_-]{1,48}");
+
+    private final SinnerChatPlugin plugin;
+    private final Path gifDirectory;
+    private final Path generatedDirectory;
+    private final Path archivePath;
+    private final Path glyphIndexPath;
+    private Map<String, AnimatedGlyph> glyphs = Map.of();
+    private int frameSize;
+    private int frameTimeTicks;
+    private int glyphHeight;
+    private int glyphAscent;
+
+    public AnimatedGlyphService(SinnerChatPlugin plugin) {
+        this.plugin = plugin;
+        this.gifDirectory = plugin.getDataFolder().toPath().resolve("gifs");
+        this.generatedDirectory = plugin.getDataFolder().toPath().resolve("resource-pack");
+        this.archivePath = plugin.getDataFolder().toPath().resolve("resource-pack.zip");
+        this.glyphIndexPath = plugin.getDataFolder().toPath().resolve("glyphs.yml");
+    }
+
+    public void initialize() throws IOException {
+        Files.createDirectories(gifDirectory);
+        readSettings();
+        if (hasGifFiles()) {
+            generate();
+        } else {
+            loadGlyphIndex();
+        }
+    }
+
+    public TagResolver tagResolver() {
+        return TagResolver.resolver("gif", (ArgumentQueue arguments, net.kyori.adventure.text.minimessage.Context context) -> {
+            String name = arguments.popOr("GIF name required, for example <gif:wave>").value().toLowerCase(Locale.ROOT);
+            AnimatedGlyph glyph = glyphs.get(name);
+            if (glyph == null) {
+                return Tag.inserting(Component.text(":" + name + ":"));
+            }
+            return Tag.inserting(glyph.toComponent(glyph.animated() ? ANIMATED_FONT : STATIC_FONT, SPACER_FONT));
+        });
+    }
+
+    public List<String> names() {
+        return List.copyOf(glyphs.keySet());
+    }
+
+    public PackResult generate() throws IOException {
+        readSettings();
+        List<Path> inputGifs;
+        try (var files = Files.list(gifDirectory)) {
+            inputGifs = files
+                .filter(Files::isRegularFile)
+                .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif"))
+                .sorted(Comparator.comparing(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)))
+                .toList();
+        }
+        if (inputGifs.isEmpty()) {
+            glyphs = Map.of();
+            throw new IOException("No .gif files found in " + gifDirectory);
+        }
+        deleteTree(generatedDirectory);
+        Files.createDirectories(generatedDirectory);
+
+        Path assets = generatedDirectory.resolve("assets");
+        Path gifAssets = assets.resolve("sinnerchat/textures/gifs");
+        Files.createDirectories(gifAssets);
+
+        Map<String, AnimatedGlyph> nextGlyphs = new LinkedHashMap<>();
+        List<FontProvider> animatedProviders = new ArrayList<>();
+        List<FontProvider> staticProviders = new ArrayList<>();
+        int nextCodePoint = FIRST_CODE_POINT;
+        int totalFrames = 0;
+
+        for (Path inputGif : inputGifs) {
+            String name = normalizeName(inputGif.getFileName().toString());
+            if (!VALID_NAME.matcher(name).matches()) {
+                plugin.getLogger().warning("Ignoring GIF with invalid filename: " + inputGif.getFileName());
+                continue;
+            }
+            if (nextGlyphs.containsKey(name)) {
+                plugin.getLogger().warning("Ignoring duplicate GIF name: " + name);
+                continue;
+            }
+
+            GifAnimation animation = readGif(inputGif);
+            List<BufferedImage> sampledFrames = sampleFrames(animation);
+            if (nextCodePoint + sampledFrames.size() >= SPACER_CODE_POINT) {
+                throw new IOException("Too many GIF frames for the reserved private-use glyph range.");
+            }
+
+            List<Integer> codePoints = new ArrayList<>();
+            Path textureDirectory = gifAssets.resolve(name);
+            Files.createDirectories(textureDirectory);
+            for (int index = 0; index < sampledFrames.size(); index++) {
+                int codePoint = nextCodePoint++;
+                codePoints.add(codePoint);
+                Path texture = textureDirectory.resolve(String.format(Locale.ROOT, "frame_%03d.png", index));
+                ImageIO.write(withHiddenLeadingCell(sampledFrames.get(index)), "png", texture.toFile());
+                String file = "sinnerchat:gifs/" + name + "/frame_" + String.format(Locale.ROOT, "%03d", index) + ".png";
+                FontProvider provider = new FontProvider(file, codePoint, glyphHeight, glyphAscent);
+                (sampledFrames.size() == 1 ? staticProviders : animatedProviders).add(provider);
+            }
+            nextGlyphs.put(name, new AnimatedGlyph(name, codePoints, sampledFrames.size() > 1, frameSize));
+            totalFrames += sampledFrames.size();
+            plugin.getLogger().info("Prepared GIF glyph '" + name + "' with " + sampledFrames.size() + " frames.");
+        }
+
+        writeFont(assets.resolve("sinnerchat/font/animated.json"), animatedProviders);
+        writeFont(assets.resolve("sinnerchat/font/static.json"), staticProviders);
+        writeSpacerFont(assets.resolve("sinnerchat/font/spacer.json"));
+        writePackMetadata(generatedDirectory.resolve("pack.mcmeta"));
+        writeShader(assets.resolve("minecraft/shaders/core/text.fsh"));
+        String hash = zipPack();
+
+        glyphs = Map.copyOf(nextGlyphs);
+        saveGlyphIndex(nextGlyphs);
+        plugin.getConfig().set("resource-pack.sha1", hash);
+        plugin.saveConfig();
+        return new PackResult(nextGlyphs.size(), totalFrames, archivePath, hash);
+    }
+
+    public String hash() {
+        return plugin.getConfig().getString("resource-pack.sha1", "");
+    }
+
+    public Path archivePath() {
+        return archivePath;
+    }
+
+    private void loadGlyphIndex() {
+        if (!Files.isRegularFile(glyphIndexPath)) {
+            glyphs = Map.of();
+            return;
+        }
+        FileConfiguration index = YamlConfiguration.loadConfiguration(glyphIndexPath.toFile());
+        ConfigurationSection section = index.getConfigurationSection("glyphs");
+        if (section == null) {
+            glyphs = Map.of();
+            return;
+        }
+        Map<String, AnimatedGlyph> loaded = new LinkedHashMap<>();
+        for (String name : section.getKeys(false)) {
+            List<Integer> codePoints = index.getIntegerList("glyphs." + name + ".code-points");
+            if (!codePoints.isEmpty()) {
+                loaded.put(name, new AnimatedGlyph(
+                    name,
+                    codePoints,
+                    index.getBoolean("glyphs." + name + ".animated", codePoints.size() > 1),
+                    index.getInt("glyphs." + name + ".size", frameSize)
+                ));
+            }
+        }
+        glyphs = Map.copyOf(loaded);
+    }
+
+    private void saveGlyphIndex(Map<String, AnimatedGlyph> values) throws IOException {
+        FileConfiguration index = new YamlConfiguration();
+        values.forEach((name, glyph) -> {
+            index.set("glyphs." + name + ".code-points", glyph.codePoints());
+            index.set("glyphs." + name + ".animated", glyph.animated());
+            index.set("glyphs." + name + ".size", glyph.size());
+        });
+        index.save(glyphIndexPath.toFile());
+    }
+
+    private void readSettings() {
+        frameSize = clamp(plugin.getConfig().getInt("animation.frame-size", 32), 8, 128);
+        frameTimeTicks = clamp(plugin.getConfig().getInt("animation.frame-time-ticks", 2), 1, 200);
+        glyphHeight = clamp(plugin.getConfig().getInt("animation.glyph-height", frameSize), 1, 256);
+        glyphAscent = clamp(plugin.getConfig().getInt("animation.glyph-ascent", Math.max(1, glyphHeight - 2)), 0, 256);
+    }
+
+    private boolean hasGifFiles() throws IOException {
+        try (var files = Files.list(gifDirectory)) {
+            return files.anyMatch(path -> Files.isRegularFile(path)
+                && path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif"));
+        }
+    }
+
+    private List<BufferedImage> sampleFrames(GifAnimation animation) {
+        int maxFrames = clamp(plugin.getConfig().getInt("animation.max-frames", 120), 2, 254);
+        long intervalMillis = frameTimeTicks * 50L;
+        long duration = animation.frames().stream().mapToLong(GifFrame::durationMillis).sum();
+        int count = animation.frames().size() == 1
+            ? 1
+            : (int) Math.max(2L, Math.min(maxFrames, Math.round((double) duration / intervalMillis)));
+        if (duration > (long) maxFrames * intervalMillis) {
+            plugin.getLogger().warning("GIF duration exceeds the configured frame limit; playback will be faster: " + animation.name());
+        }
+
+        List<BufferedImage> output = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            long sampleAt = duration == 0 ? 0 : (duration * index) / count;
+            GifFrame source = frameAt(animation.frames(), sampleAt);
+            output.add(scaleFrame(source.image(), frameSize));
+        }
+        return output;
+    }
+
+    private GifFrame frameAt(List<GifFrame> frames, long timeMillis) {
+        long end = 0;
+        for (GifFrame frame : frames) {
+            end += frame.durationMillis();
+            if (timeMillis < end) {
+                return frame;
+            }
+        }
+        return frames.getLast();
+    }
+
+    private GifAnimation readGif(Path path) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(path.toFile())) {
+            if (input == null) {
+                throw new IOException("Unable to open GIF: " + path.getFileName());
+            }
+            var readers = ImageIO.getImageReadersByFormatName("gif");
+            if (!readers.hasNext()) {
+                throw new IOException("No GIF decoder is available.");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, false, false);
+                int canvasWidth = reader.getWidth(0);
+                int canvasHeight = reader.getHeight(0);
+                IIOMetadata streamMetadata = reader.getStreamMetadata();
+                Node logicalScreen = findNode(streamMetadata == null ? null : streamMetadata.getAsTree("javax_imageio_gif_stream_1.0"), "LogicalScreenDescriptor");
+                canvasWidth = intAttribute(logicalScreen, "logicalScreenWidth", canvasWidth);
+                canvasHeight = intAttribute(logicalScreen, "logicalScreenHeight", canvasHeight);
+
+                BufferedImage canvas = new BufferedImage(canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
+                BufferedImage restorePrevious = null;
+                java.awt.Rectangle previousBounds = null;
+                String previousDisposal = "none";
+                List<GifFrame> frames = new ArrayList<>();
+                int imageCount = reader.getNumImages(true);
+
+                for (int index = 0; index < imageCount; index++) {
+                    if (index > 0) {
+                        if (previousDisposal.equals("restoreToBackgroundColor") && previousBounds != null) {
+                            Graphics2D clear = canvas.createGraphics();
+                            clear.setComposite(AlphaComposite.Clear);
+                            clear.fillRect(previousBounds.x, previousBounds.y, previousBounds.width, previousBounds.height);
+                            clear.dispose();
+                        } else if (previousDisposal.equals("restoreToPrevious") && restorePrevious != null) {
+                            canvas = copyImage(restorePrevious);
+                        }
+                    }
+
+                    BufferedImage beforeFrame = copyImage(canvas);
+                    BufferedImage image = reader.read(index);
+                    IIOMetadata metadata = reader.getImageMetadata(index);
+                    Node root = metadata.getAsTree("javax_imageio_gif_image_1.0");
+                    Node descriptor = findNode(root, "ImageDescriptor");
+                    Node control = findNode(root, "GraphicControlExtension");
+                    int left = intAttribute(descriptor, "imageLeftPosition", 0);
+                    int top = intAttribute(descriptor, "imageTopPosition", 0);
+                    int width = intAttribute(descriptor, "imageWidth", image.getWidth());
+                    int height = intAttribute(descriptor, "imageHeight", image.getHeight());
+                    Graphics2D draw = canvas.createGraphics();
+                    draw.setComposite(AlphaComposite.SrcOver);
+                    draw.drawImage(image, left, top, null);
+                    draw.dispose();
+
+                    int delayCentiseconds = intAttribute(control, "delayTime", 10);
+                    long delayMillis = Math.max(20L, delayCentiseconds * 10L);
+                    frames.add(new GifFrame(copyImage(canvas), delayMillis));
+                    restorePrevious = beforeFrame;
+                    previousBounds = new java.awt.Rectangle(left, top, width, height);
+                    previousDisposal = stringAttribute(control, "disposalMethod", "none");
+                }
+                if (frames.isEmpty()) {
+                    throw new IOException("GIF contains no frames: " + path.getFileName());
+                }
+                return new GifAnimation(normalizeName(path.getFileName().toString()), frames);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private BufferedImage scaleFrame(BufferedImage source, int size) {
+        BufferedImage result = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = result.createGraphics();
+        graphics.setComposite(AlphaComposite.Clear);
+        graphics.fillRect(0, 0, size, size);
+        graphics.setComposite(AlphaComposite.SrcOver);
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        double scale = Math.min((double) size / source.getWidth(), (double) size / source.getHeight());
+        int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
+        int left = (size - width) / 2;
+        int top = (size - height) / 2;
+        graphics.drawImage(source, left, top, width, height, null);
+        graphics.dispose();
+        return result;
+    }
+
+    private void writeFont(Path path, List<FontProvider> providers) throws IOException {
+        if (providers.isEmpty()) {
+            return;
+        }
+        Files.createDirectories(path.getParent());
+        StringBuilder json = new StringBuilder("{\"providers\":[");
+        boolean first = true;
+        for (FontProvider provider : providers) {
+            if (!first) {
+                json.append(',');
+            }
+            first = false;
+            json.append("{\"type\":\"bitmap\",\"file\":\"")
+                .append(jsonEscape(provider.texture()))
+                .append("\",\"height\":").append(provider.height())
+                .append(",\"ascent\":").append(provider.ascent())
+                .append(",\"chars\":[\" ")
+                .appendCodePoint(provider.codePoint()).append("\"]}");
+        }
+        json.append("]}");
+        Files.writeString(path, json, StandardCharsets.UTF_8);
+    }
+
+    private void writeSpacerFont(Path path) throws IOException {
+        Files.createDirectories(path.getParent());
+        String spacer = new String(Character.toChars(SPACER_CODE_POINT));
+        String json = "{\"providers\":[{\"type\":\"space\",\"advances\":{\"" + spacer + "\":-" + glyphHeight + "}}]}";
+        Files.writeString(path, json, StandardCharsets.UTF_8);
+    }
+
+    private BufferedImage withHiddenLeadingCell(BufferedImage frame) {
+        BufferedImage atlas = new BufferedImage(frameSize * 2, frameSize, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = atlas.createGraphics();
+        graphics.setComposite(AlphaComposite.Clear);
+        graphics.fillRect(0, 0, atlas.getWidth(), atlas.getHeight());
+        graphics.setComposite(AlphaComposite.SrcOver);
+        graphics.drawImage(frame, frameSize, 0, null);
+        graphics.dispose();
+        return atlas;
+    }
+
+    private void writePackMetadata(Path path) throws IOException {
+        Files.createDirectories(path.getParent());
+        String metadata = "{\"pack\":{\"description\":\"SinnerChat animated glyphs\",\"min_format\":[97,1],\"max_format\":[97,1]}}";
+        Files.writeString(path, metadata, StandardCharsets.UTF_8);
+    }
+
+    private void writeShader(Path path) throws IOException {
+        try (InputStream input = plugin.getResource("pack-assets/text.fsh")) {
+            if (input == null) {
+                throw new IOException("Missing SinnerChat 26.3 text shader template.");
+            }
+            String shader = new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                .replace("${FRAME_TIME_TICKS}", Integer.toString(frameTimeTicks));
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, shader, StandardCharsets.UTF_8);
+        }
+    }
+
+    private String zipPack() throws IOException {
+        Files.createDirectories(archivePath.getParent());
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archivePath))) {
+            try (var paths = Files.walk(generatedDirectory)) {
+                for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                    String entryName = generatedDirectory.relativize(path).toString().replace('\\', '/');
+                    zip.putNextEntry(new ZipEntry(entryName));
+                    Files.copy(path, zip);
+                    zip.closeEntry();
+                }
+            }
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(archivePath));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-1 is unavailable", exception);
+        }
+    }
+
+    private BufferedImage copyImage(BufferedImage source) {
+        BufferedImage copy = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = copy.createGraphics();
+        graphics.drawImage(source, 0, 0, null);
+        graphics.dispose();
+        return copy;
+    }
+
+    private Node metadataRoot(IIOMetadata metadata, String format) throws IOException {
+        if (metadata == null) {
+            return null;
+        }
+        try {
+            return metadata.getAsTree(format);
+        } catch (IllegalArgumentException exception) {
+            throw new IOException("Unsupported GIF metadata format: " + format, exception);
+        }
+    }
+
+    private Node findNode(Node parent, String name) {
+        if (parent == null) {
+            return null;
+        }
+        if (parent.getNodeName().equals(name)) {
+            return parent;
+        }
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+            Node match = findNode(child, name);
+            if (match != null) {
+                return match;
+            }
+        }
+        return null;
+    }
+
+    private int intAttribute(Node node, String name, int fallback) {
+        String value = stringAttribute(node, name, null);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private String stringAttribute(Node node, String name, String fallback) {
+        if (node == null) {
+            return fallback;
+        }
+        NamedNodeMap attributes = node.getAttributes();
+        Node value = attributes == null ? null : attributes.getNamedItem(name);
+        return value == null ? fallback : value.getNodeValue();
+    }
+
+    private int clamp(int value, int minimum, int maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    private String normalizeName(String filename) {
+        String base = filename.replaceFirst("(?i)\\.gif$", "").toLowerCase(Locale.ROOT);
+        return base.replaceAll("[^a-z0-9_-]", "_");
+    }
+
+    private String jsonEscape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private void deleteTree(Path path) throws IOException {
+        if (!Files.exists(path)) {
+            return;
+        }
+        try (var paths = Files.walk(path)) {
+            for (Path entry : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(entry);
+            }
+        }
+    }
+
+    private String sha1(Path path) throws IOException {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(path)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-1 is not available", exception);
+        }
+    }
+
+    private void createZip() throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archivePath)); var paths = Files.walk(generatedDirectory)) {
+            for (Path file : paths.filter(Files::isRegularFile).toList()) {
+                String relative = generatedDirectory.relativize(file).toString().replace('\\', '/');
+                zip.putNextEntry(new ZipEntry(relative));
+                Files.copy(file, zip);
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private record GifFrame(BufferedImage image, long durationMillis) {}
+    private record GifAnimation(String name, List<GifFrame> frames) {}
+    private record FontProvider(String texture, int codePoint, int height, int ascent) {}
+    private record AnimatedGlyph(String name, List<Integer> codePoints, boolean animated, int size) {
+        private Component toComponent(Key font, Key spacerFont) {
+            Component text = Component.empty();
+            for (int index = 0; index < codePoints.size(); index++) {
+                Component frame = Component.text(new String(Character.toChars(codePoints.get(index))))
+                    .font(font);
+                if (animated) {
+                    int marker = (254 << 16) | (codePoints.size() << 8) | index;
+                    frame = frame.color(TextColor.color(marker));
+                } else {
+                    frame = frame.color(TextColor.color(0xFFFFFF));
+                }
+                text = text.append(frame);
+                if (animated && index < codePoints.size() - 1) {
+                    int marker = (254 << 16) | (codePoints.size() << 8) | index;
+                    int spacerCodePoint = SPACER_CODE_POINT;
+                    text = text.append(Component.text(new String(Character.toChars(spacerCodePoint)))
+                        .font(spacerFont)
+                        .color(TextColor.color(marker)));
+                }
+            }
+            return text;
+        }
+    }
+    public record PackResult(int gifCount, int frameCount, Path archive, String sha1) {}
+}

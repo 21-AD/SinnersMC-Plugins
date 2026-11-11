@@ -1,0 +1,188 @@
+package dev.sinnerchat;
+
+import dev.sinnerchat.animation.AnimatedGlyphService;
+import dev.sinnerchat.api.ChatHookManager;
+import dev.sinnerchat.api.ChatTransport;
+import dev.sinnerchat.api.LocalChatTransport;
+import dev.sinnerchat.api.SinnerChatHook;
+import dev.sinnerchat.api.SinnerChatMessageEvent;
+import dev.sinnerchat.chat.SinnerChatCommand;
+import dev.sinnerchat.chat.ChatGradientCommand;
+import dev.sinnerchat.chat.DefaultChatListener;
+import dev.sinnerchat.chat.MiniMessageChatFormatter;
+import dev.sinnerchat.integration.BetterGuiHook;
+import dev.sinnerchat.integration.PlaceholderApiHook;
+import dev.sinnerchat.profile.ChatProfileStore;
+import net.milkbowl.vault.economy.Economy;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
+
+public final class SinnerChatPlugin extends JavaPlugin {
+    private MiniMessageChatFormatter formatter;
+    private ChatProfileStore profiles;
+    private ChatHookManager hooks;
+    private AnimatedGlyphService animatedGlyphs;
+    private BetterGuiHook betterGuiHook;
+    private final Set<String> loadedHookNames = new HashSet<>();
+    private LocalChatTransport localTransport;
+    private boolean missingTransportWarned;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        profiles = new ChatProfileStore(this);
+        profiles.load();
+        animatedGlyphs = new AnimatedGlyphService(this);
+        try {
+            animatedGlyphs.initialize();
+        } catch (IOException exception) {
+            getLogger().severe("Unable to generate animated chat glyphs: " + exception.getMessage());
+        }
+        if (!animatedGlyphs.names().isEmpty() && getConfig().getString("resource-pack.url", "").isBlank()) {
+            getLogger().warning("Animated glyphs are ready, but resource-pack.url is empty. Host plugins/SinnerChat/resource-pack.zip over HTTPS to send the required pack to players.");
+        }
+        formatter = new MiniMessageChatFormatter(this);
+        hooks = new ChatHookManager(this);
+
+        if (getConfig().getBoolean("integrations.placeholderapi", true)
+            && getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            registerHook(new PlaceholderApiHook(this));
+        }
+        if (getServer().getPluginManager().isPluginEnabled("BetterGUI")) {
+            betterGuiHook = new BetterGuiHook();
+            registerHook(betterGuiHook);
+        }
+
+        localTransport = new LocalChatTransport();
+        getServer().getServicesManager().register(ChatTransport.class, localTransport, this, ServicePriority.Low);
+        getServer().getServicesManager().getRegistrations(SinnerChatHook.class)
+            .forEach(registration -> registerHook(registration.getProvider()));
+
+        getServer().getPluginManager().registerEvents(new DefaultChatListener(this), this);
+        getCommand("sinnerchat").setExecutor(new SinnerChatCommand(this));
+        getCommand("chatcolor").setExecutor(new SinnerChatCommand(this));
+        getCommand("chatgradient").setExecutor(new ChatGradientCommand(this));
+        getLogger().info("SinnerChat enabled with local chat transport.");
+    }
+
+    @Override
+    public void onDisable() {
+        profiles.save();
+        hooks.unregisterAll();
+        getServer().getServicesManager().unregister(ChatTransport.class, localTransport);
+    }
+
+    public MiniMessageChatFormatter formatter() {
+        return formatter;
+    }
+
+    public ChatProfileStore profiles() {
+        return profiles;
+    }
+
+    public boolean openChatColorMenu(Player player) {
+        return betterGuiHook != null && betterGuiHook.openFor(player);
+    }
+
+    public void refreshBetterGuiColorMenu() {
+        if (betterGuiHook != null) {
+            betterGuiHook.refreshMenu();
+        }
+    }
+
+    public Economy creditsEconomy() {
+        if (!getServer().getPluginManager().isPluginEnabled("Vault")
+            || !getServer().getPluginManager().isPluginEnabled("SinnerCred")) {
+            return null;
+        }
+        RegisteredServiceProvider<Economy> registration = getServer().getServicesManager().getRegistration(Economy.class);
+        if (registration == null) {
+            return null;
+        }
+        Economy economy = registration.getProvider();
+        String expectedProvider = getConfig().getString("integrations.credits-economy", "SinnerCred");
+        return economy.getName().equalsIgnoreCase(expectedProvider) ? economy : null;
+    }
+
+    public AnimatedGlyphService animatedGlyphs() {
+        return animatedGlyphs;
+    }
+
+    public ChatHookManager hooks() {
+        syncExternalHooks();
+        return hooks;
+    }
+
+    public void broadcast(Player sender, String rawMessage, Component message) {
+        syncExternalHooks();
+        SinnerChatMessageEvent event = new SinnerChatMessageEvent(sender, rawMessage, message);
+        getServer().getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return;
+        }
+
+        Component decorated = hooks.decorate(sender, event.getMessage());
+        selectTransport().broadcast(sender, decorated);
+    }
+
+    private ChatTransport selectTransport() {
+        String selectedName = getConfig().getString("integrations.transport", "local");
+        if (selectedName == null || selectedName.equalsIgnoreCase("local")) {
+            return localTransport;
+        }
+        for (RegisteredServiceProvider<ChatTransport> registration : getServer().getServicesManager().getRegistrations(ChatTransport.class)) {
+            ChatTransport transport = registration.getProvider();
+            if (transport != localTransport && transport.name().equalsIgnoreCase(selectedName)) {
+                missingTransportWarned = false;
+                return transport;
+            }
+        }
+        if (!missingTransportWarned) {
+            getLogger().warning("Chat transport '" + selectedName + "' is not registered; using local chat.");
+            missingTransportWarned = true;
+        }
+        return localTransport;
+    }
+
+    private void syncExternalHooks() {
+        getServer().getServicesManager().getRegistrations(SinnerChatHook.class)
+            .forEach(registration -> registerHook(registration.getProvider()));
+    }
+
+    private void registerHook(SinnerChatHook hook) {
+        String key = hook.name().toLowerCase();
+        if (loadedHookNames.add(key)) {
+            hooks.register(hook);
+        }
+    }
+
+    public boolean sendResourcePack(Player player) {
+        String url = getConfig().getString("resource-pack.url", "").trim();
+        if (url.isEmpty()) {
+            return false;
+        }
+        String sha1 = getConfig().getString("resource-pack.sha1", "").trim();
+        boolean required = getConfig().getBoolean("resource-pack.required", false);
+        Component prompt = formatter.deserialize(getConfig().getString("resource-pack.prompt", "SinnerChat custom assets"));
+        player.setResourcePack(url, sha1, required, prompt);
+        return true;
+    }
+
+    public String formatCredits(double amount) {
+        int decimals = Math.max(0, Math.min(4, getConfig().getInt("currency.decimals", 2)));
+        return String.format(java.util.Locale.ROOT, "%1$." + decimals + "f", amount);
+    }
+
+    public void refreshResourcePackForOnlinePlayers() {
+        for (Player player : getServer().getOnlinePlayers()) {
+            sendResourcePack(player);
+        }
+    }
+}
