@@ -1,5 +1,5 @@
 function Get-PluginUpdateMessage {
-    param([Parameter(Mandatory = $true)] $Event)
+    param([Parameter(Mandatory = $true)] $Event, [string] $Plugin = '')
 
     $updates = foreach ($commit in $Event.commits) {
         $changedFiles = @(git diff-tree --root --no-commit-id --name-only -r -m $commit.id --)
@@ -7,7 +7,7 @@ function Get-PluginUpdateMessage {
             throw 'Unable to inspect plugin changes in the pushed commit.'
         }
         $files = $changedFiles |
-            Where-Object { $_ -match '^(SinnerChat|SinnerCred)/' -and $_ -notmatch '(^|/)Update/' -and $_ -notmatch '\.jar$' } |
+            Where-Object { $_ -match '^(SinnerChat|SinnerCred)/' -and $_ -notmatch '(^|/)Update/' -and $_ -notmatch '\.jar$' -and (-not $Plugin -or $_ -like "$Plugin/*") } |
             Sort-Object -Unique
         if ($files.Count -gt 0) {
             $subject = ($commit.message -split "`n", 2)[0].Trim()
@@ -28,10 +28,32 @@ function Get-PluginUpdateMessage {
     return $header + $details + $footer
 }
 
+function Get-LatestPluginEvent {
+    param([Parameter(Mandatory = $true)][ValidateSet('SinnerCred', 'SinnerChat')][string] $Plugin)
+
+    $commitId = git log -1 --format=%H -- "$Plugin/" ":(exclude,glob)$Plugin/Update/**" ":(exclude,glob)$Plugin/**/*.jar"
+    if ($LASTEXITCODE -ne 0 -or -not $commitId) {
+        throw "Unable to find a source update for $Plugin."
+    }
+    $subject = git show -s --format=%s $commitId
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to inspect the latest source update for $Plugin."
+    }
+    return [pscustomobject]@{
+        commits = @([pscustomobject]@{ id = $commitId; message = $subject })
+        compare = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/commit/$commitId"
+    }
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
     $event = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
-    $message = Get-PluginUpdateMessage -Event $event
+    $plugin = ''
+    if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+        $plugin = $event.inputs.plugin
+        $event = Get-LatestPluginEvent -Plugin $plugin
+    }
+    $message = Get-PluginUpdateMessage -Event $event -Plugin $plugin
     if (-not $message) {
         Write-Host 'No non-jar plugin changes to report.'
         return

@@ -10,6 +10,15 @@ on:
       - '!SinnerChat/Update/**'
       - '!SinnerCred/Update/**'
       - '!**/*.jar'
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin to notify
+        required: true
+        type: choice
+        options:
+          - SinnerCred
+          - SinnerChat
 
 permissions:
   contents: read
