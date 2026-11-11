@@ -18,14 +18,23 @@ function Get-PluginUpdateMessage {
         return $null
     }
 
-    $header = "**Plugin updates**`n"
-    $footer = "`n$($Event.compare)"
     $details = $updates -join "`n"
-    $available = 1900 - $header.Length - $footer.Length
+    $available = 1900
     if ($details.Length -gt $available) {
         $details = $details.Substring(0, [Math]::Max(0, $available - 3)) + '...'
     }
-    return $header + $details + $footer
+    return $details
+}
+
+function New-DiscordPayload {
+    param([Parameter(Mandatory = $true)][string] $Message, [string] $CompareUrl, [string] $Plugin = '')
+
+    $title = if ($Plugin) { "$Plugin update" } else { 'Plugin updates' }
+    $embed = @{ title = $title; description = $Message; color = 3066993 }
+    if ($CompareUrl) {
+        $embed.url = $CompareUrl
+    }
+    return @{ embeds = @($embed); allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 6 -Compress
 }
 
 function Get-LatestPluginEvent {
@@ -61,7 +70,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     if ([string]::IsNullOrWhiteSpace($env:DISCORD_WEBHOOK_URL)) {
         throw 'Set the DISCORD_WEBHOOK_URL repository secret before running this workflow.'
     }
-    $payload = @{ content = $message; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 5 -Compress
+    $payload = New-DiscordPayload -Message $message -CompareUrl $event.compare -Plugin $plugin
     try {
         Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL -Method Post -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
     } catch {
