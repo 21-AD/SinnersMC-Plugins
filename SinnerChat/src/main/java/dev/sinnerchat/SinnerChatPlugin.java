@@ -91,12 +91,6 @@ public final class SinnerChatPlugin extends JavaPlugin {
             getConfig().set(path + ".cost-coins", 0);
             changed = true;
         }
-
-        String defaultColor = getConfig().getString("chat.default-color", "white");
-        if (defaultColor == null || defaultColor.isBlank() || defaultColor.equalsIgnoreCase("white")) {
-            getConfig().set("chat.default-color", "ember");
-            changed = true;
-        }
         if (changed) {
             saveConfig();
         }

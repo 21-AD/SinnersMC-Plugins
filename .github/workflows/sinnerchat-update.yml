@@ -91,7 +91,7 @@ jobs:
                 fields: [
                   {
                     name: "Highlights",
-                    value: "Animated rainbow Ember is now the default chat color.\nNamed GIF chat colors animate across chat text.\nTab completion and legacy/hex config colors are supported.",
+                    value: "White remains the default chat color; animated rainbow Ember is available as a free option.\nNamed GIF chat colors animate across chat text.\nTab completion and legacy/hex config colors are supported.",
                     inline: false
                   },
                   {

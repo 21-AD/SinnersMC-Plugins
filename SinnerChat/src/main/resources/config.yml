@@ -4,7 +4,7 @@ chat:
   format: "<prefix><gray><player></gray><dark_gray>: <reset><message><suffix>"
   default-prefix: ""
   default-suffix: ""
-  default-color: ember
+  default-color: white
 
 chat-colors:
   ember:

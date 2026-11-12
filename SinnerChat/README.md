@@ -65,7 +65,7 @@ chat-colors:
 
 The `gif` value is the GIF filename without `.gif`. Run `/sinnerchat gif generate` after adding or replacing a GIF, then host the generated ZIP at a URL reachable by clients. Players can unlock a custom color with `/chatcolor buy my-color` and select it using `/chatcolor enable my-color`. GIF colors take precedence over `gradient` and `hex` when more than one is present.
 
-Fresh configs use the free animated `ember` color by default. Existing configs that still use the original `white` default migrate to `ember`; other selected defaults are preserved. The bundled color animation is “Color changing gradient rainbow” by FormalDude, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Color_changing_gradient_rainbow.gif), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). SinnerChat scales the GIF into resource-pack textures; the source attribution and license are included in the plugin and in the generated resource pack.
+Fresh configs use the free `white` color by default. The animated `ember` color remains available as a free option, and existing selected defaults are preserved. The bundled color animation is “Color changing gradient rainbow” by FormalDude, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Color_changing_gradient_rainbow.gif), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). SinnerChat scales the GIF into resource-pack textures; the source attribution and license are included in the plugin and in the generated resource pack.
 
 Example color in `config.yml`:
 
