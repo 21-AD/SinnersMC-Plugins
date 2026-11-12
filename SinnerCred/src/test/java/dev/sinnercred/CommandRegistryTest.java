@@ -64,6 +64,9 @@ class CommandRegistryTest {
         config.set("main.hide-original", true);
         config.set("main.aliases", List.of("cash", "sinnercred"));
         config.set("subcommands.balance", List.of("funds"));
+        for (String action : List.of("cases", "confirm", "dismiss", "infractions", "votes", "vote")) {
+            config.set("subcommands." + action, null);
+        }
         config.save(file.toFile());
         SinnerCredPlugin plugin = mock(SinnerCredPlugin.class);
         Server server = mock(Server.class);
@@ -96,6 +99,7 @@ class CommandRegistryTest {
         assertFalse(known.containsKey("sinnercred"));
         assertSame(known.get("wallet"), known.get("cash"));
         assertEquals("balance", registry.mainAction("funds"));
+        assertEquals("vote", registry.mainAction("vote"));
         assertNull(registry.mainAction("balance"));
         registry.unregister();
         assertEquals(Map.of("unrelated", other), known);

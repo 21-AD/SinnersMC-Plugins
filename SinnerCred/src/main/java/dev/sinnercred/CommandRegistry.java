@@ -41,7 +41,15 @@ final class CommandRegistry {
         YamlConfiguration config = new YamlConfiguration();
         config.load(file);
         mainActions = actions(config, "subcommands", Set.of("balance", "pay", "gui", "coins", "credits", "addcoins",
-            "setcoins", "takecoins", "addcredits", "setcredits", "takecredits", "withdraw", "inspect", "lookup", "restore", "reload"));
+            "setcoins", "takecoins", "addcredits", "setcredits", "takecredits", "withdraw", "inspect", "lookup", "restore", "reload",
+            "cases", "confirm", "dismiss", "infractions", "votes", "vote"));
+        Map<String, String> withDefaults = new HashMap<>(mainActions);
+        for (String action : List.of("cases", "confirm", "dismiss", "infractions", "votes", "vote")) {
+            if (!config.isSet("subcommands." + action) && withDefaults.putIfAbsent(action, action) != null) {
+                throw new InvalidConfigurationException("Default subcommand conflicts with an existing alias: " + action);
+            }
+        }
+        mainActions = Map.copyOf(withDefaults);
         creditActions = actions(config, "credits-subcommands", Set.of("balance", "withdraw", "inspect", "lookup", "restore", "add", "set", "take"));
         coinActions = actions(config, "coins-subcommands", Set.of("add", "set", "take"));
         Root main = root(config, "main", "sinnercred");

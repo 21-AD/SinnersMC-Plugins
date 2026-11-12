@@ -50,4 +50,29 @@ class ChatMessagesMigrationTest {
         verify(sender).sendMessage(sent.capture());
         assertTrue(PlainTextComponentSerializer.plainText().serialize(sent.getValue()).contains("Old: Sent 5 to Alex"));
     }
+
+    @Test
+    void addsConfigurableMessagesToExistingMiniMessageFiles() throws Exception {
+        Path file = directory.resolve("ChatMessages.yml");
+        YamlConfiguration old = new YamlConfiguration();
+        old.set("format", "sinnerchat");
+        old.set("prefix", "<gray>Custom</gray> ");
+        old.set("duplicate-warning", "<red>Custom warning</red>");
+        old.save(file.toFile());
+        SinnerCredPlugin plugin = mock(SinnerCredPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        when(plugin.getResource("ChatMessages.yml")).thenAnswer(
+            invocation -> getClass().getResourceAsStream("/ChatMessages.yml"));
+        new ChatMessages(plugin).reload();
+        YamlConfiguration upgraded = YamlConfiguration.loadConfiguration(file.toFile());
+        assertEquals("<red>Custom warning</red>", upgraded.getString("duplicate-warning"));
+        assertTrue(upgraded.isSet("case-confirmed"));
+        assertTrue(upgraded.isSet("vote-start"));
+        String text = PlainTextComponentSerializer.plainText().serialize(
+            ChatMessages.format(upgraded.getString("case-confirmed"), "sinnerchat",
+                "player", "Alex", "count", "3", "case", "123"));
+        assertTrue(text.contains("Alex"));
+        assertTrue(text.contains("#3"));
+        assertTrue(!text.contains("&e"));
+    }
 }

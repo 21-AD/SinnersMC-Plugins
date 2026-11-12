@@ -47,6 +47,7 @@ jobs:
           test -n "$artifact"
           version="${artifact##*/SinnerCred-}"
           version="${version%.jar}"
+          mkdir -p SinnerCred/Update
           cp "$artifact" SinnerCred/Update/SinnerCred.jar
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

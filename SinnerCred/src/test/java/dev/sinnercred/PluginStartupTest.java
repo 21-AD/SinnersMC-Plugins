@@ -22,9 +22,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Logger;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -33,6 +34,16 @@ class PluginStartupTest {
 
     @Test
     void startsWithoutOptionalPluginsAndRegistersWorkingCommands() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String token = UUID.randomUUID().toString();
+        YamlConfiguration oldBalances = new YamlConfiguration();
+        oldBalances.set("credits." + owner, 12.5);
+        oldBalances.save(directory.resolve("balances.yml").toFile());
+        YamlConfiguration oldTokens = new YamlConfiguration();
+        oldTokens.set("records." + token + ".owner", owner.toString());
+        oldTokens.set("records." + token + ".owner-name", "Owner");
+        oldTokens.set("records." + token + ".amount", 4.0);
+        oldTokens.save(directory.resolve("credit-items.yml").toFile());
         SinnerCredPlugin plugin = mock(SinnerCredPlugin.class, CALLS_REAL_METHODS);
         Server server = mock(Server.class);
         PluginManager plugins = mock(PluginManager.class);
@@ -77,6 +88,9 @@ class PluginStartupTest {
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
             plugin.onEnable();
             verify(plugins, never()).disablePlugin(plugin);
+            verify(scheduler).runTaskTimer(eq(plugin), any(Runnable.class), eq(600L), eq(600L));
+            assertEquals(12.5, plugin.getCreditBalance(owner));
+            assertEquals(owner, plugin.getCreditRecord(token).ownerId());
             assertTrue(Files.isRegularFile(directory.resolve("ChatMessages.yml")));
             assertTrue(Files.isRegularFile(directory.resolve("Commands.yml")));
             CommandSender console = mock(CommandSender.class);
@@ -88,6 +102,20 @@ class PluginStartupTest {
             plugin.onDisable();
             assertTrue(known.isEmpty());
             verify(services).unregisterAll(plugin);
+            YamlConfiguration changedDatabase = new YamlConfiguration();
+            changedDatabase.set("database.sqlite-file", "other.db");
+            doReturn(changedDatabase).when(plugin).getConfig();
+            plugin.onEnable();
+            verify(plugins).disablePlugin(plugin);
+            assertFalse(Files.exists(directory.resolve("other.db")));
+        }
+        try (TokenDatabase database = TokenDatabase.open(directory.toFile(), new YamlConfiguration())) {
+            Map<UUID, Double> coins = new HashMap<>();
+            Map<UUID, Double> credits = new HashMap<>();
+            Map<String, SinnerCredPlugin.CreditTokenRecord> tokens = new HashMap<>();
+            database.load(coins, credits, tokens);
+            assertEquals(12.5, credits.get(owner));
+            assertEquals(owner, tokens.get(token).ownerId());
         }
     }
 

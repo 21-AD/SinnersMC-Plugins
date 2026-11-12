@@ -29,6 +29,12 @@ subcommands:
   lookup: [lookup, info]
   restore: [restore]
   reload: [reload]
+  cases: [cases]
+  confirm: [confirm]
+  dismiss: [dismiss]
+  infractions: [infractions]
+  votes: [votes]
+  vote: [vote]
 credits-subcommands:
   balance: [balance]
   withdraw: [withdraw, take-item]

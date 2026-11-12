@@ -5,6 +5,9 @@ api-version: '26.3'
 authors: [YOURNAME]
 description: Paper economy plugin with Vault, credit tokens, and PlaceholderAPI integrations.
 softdepend: [Vault, PlaceholderAPI, BetterGUI]
+libraries:
+  - org.xerial:sqlite-jdbc:3.49.1.0
+  - com.mysql:mysql-connector-j:9.2.0
 permissions:
   sinnercred.use:
     description: Use SinnerCred player economy commands.

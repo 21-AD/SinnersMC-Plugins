@@ -19,6 +19,13 @@ final class ChatMessages {
     private static final LegacyComponentSerializer VAULT_TEXT = LegacyComponentSerializer.builder()
         .character('\u00a7').hexColors().useUnusualXRepeatedCharacterHexFormat().build();
     private static final MiniMessage MINI = MiniMessage.miniMessage();
+    private static final String[] DUPLICATE_MESSAGES = {
+        "duplicate-warning", "case-detected", "case-entry", "case-none", "cases-usage",
+        "case-confirmed", "case-confirmed-player", "case-not-found", "case-dismissed",
+        "case-dismiss-usage", "case-usage", "infraction-usage", "infraction-count",
+        "infraction-entry", "vote-start", "vote-entry", "vote-none", "vote-usage",
+        "vote-accepted", "vote-rejected", "vote-result", "token-history-entry"
+    };
     private final SinnerCredPlugin plugin;
     private YamlConfiguration messages;
 
@@ -46,11 +53,21 @@ final class ChatMessages {
                     loaded.set(key, plugin.getConfig().getString("messages." + key));
                 }
             }
-            loaded.save(file);
         }
         String format = loaded.getString("format", "legacy");
         if (!format.equalsIgnoreCase("legacy") && !format.equalsIgnoreCase("sinnerchat")) {
             throw new InvalidConfigurationException("ChatMessages.yml format must be legacy or sinnerchat");
+        }
+        boolean changed = firstRun;
+        for (String key : DUPLICATE_MESSAGES) {
+            if (!loaded.isSet(key)) {
+                String template = Objects.requireNonNull(loaded.getString(key), "Missing default chat message: " + key);
+                loaded.set(key, format.equalsIgnoreCase("sinnerchat") ? MINI.serialize(LEGACY.deserialize(template)) : template);
+                changed = true;
+            }
+        }
+        if (changed) {
+            loaded.save(file);
         }
         messages = loaded;
     }

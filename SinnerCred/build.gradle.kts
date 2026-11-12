@@ -28,6 +28,8 @@ dependencies {
     testImplementation("io.papermc.paper:paper-api:26.3.build.+")
     testImplementation("com.github.MilkBowl:VaultAPI:1.7.1")
     testImplementation("org.mockito:mockito-core:5.20.0")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.49.1.0")
+    testRuntimeOnly("com.mysql:mysql-connector-j:9.2.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

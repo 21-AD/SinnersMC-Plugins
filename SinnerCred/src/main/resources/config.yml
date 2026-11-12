@@ -7,6 +7,31 @@ currency:
   decimals: 2
   starting-balance: 0.00
 
+database:
+  type: sqlite
+  sqlite-file: sinnercred.db
+  mysql:
+    host: localhost
+    port: 3306
+    database: sinnercred
+    username: sinnercred
+    password: ""
+    ssl-mode: REQUIRED
+
+anti-dupe:
+  notify-players: true
+  # Console commands for confirmed infractions. Placeholders: {player}, {uuid}, {count}.
+  punishments:
+    "1": []
+    "2": []
+    "3": []
+  vote:
+    enabled: false
+    threshold: 3
+    duration-seconds: 300
+    minimum-votes: 3
+    ban-reason: "Community vote: credit token duplication"
+
 credit-item:
   material: PAPER
   custom-name: "&6&lCredit Token"
@@ -14,4 +39,3 @@ credit-item:
     - "&7Owner: {owner}"
     - "&7Amount: {amount}"
     - "&7Status: {status}"
-    - "&7Token: {token}"
