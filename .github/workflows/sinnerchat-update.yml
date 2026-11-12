@@ -66,3 +66,26 @@ jobs:
           fi
           git commit -m "[SinnerChat-UPDATE] v${{ steps.artifact.outputs.version }}"
           git push
+
+      - name: Announce update on Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ steps.artifact.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "::warning::DISCORD_WEBHOOK_URL is not configured; Discord announcement skipped."
+            exit 0
+          fi
+          message="**SinnerChat ${VERSION} has been updated!**
+          - Animated rainbow Ember is now the default chat color.
+          - Named GIF chat colors animate across chat text.
+          - Tab completion and legacy/hex config colors are supported.
+          Download: https://github.com/21-AD/SinnersMC-Plugins/blob/main/SinnerChat/Update/SinnerChat.jar
+          After updating, restart the server and update your hosted resource pack."
+          payload="$(jq -n --arg content "$message" '{content: $content}')"
+          curl --fail-with-body --silent --show-error \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            "$DISCORD_WEBHOOK_URL"

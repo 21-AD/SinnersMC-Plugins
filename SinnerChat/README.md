@@ -19,6 +19,7 @@ gradle build
 The plugin JAR is written to `build/libs/SinnerChat-0.1.0.jar`. Run `gradle test` for the automated tests. The combined [runtime-check](../runtime-check/README.md) starts both plugins on an isolated server but does not install optional integrations.
 
 On pushes to `main` that change the plugin build or source, GitHub Actions copies the built jar to `Update/SinnerChat.jar`.
+The SinnerChat update workflow also posts an update to Discord when the repository Actions secret `DISCORD_WEBHOOK_URL` is configured.
 
 ## Formatting
 
