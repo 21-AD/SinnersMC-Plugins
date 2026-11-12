@@ -1,0 +1,103 @@
+package dev.sinnerchat.animation;
+
+import dev.sinnerchat.SinnerChatPlugin;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.metadata.IIOMetadata;
+import javax.imageio.metadata.IIOMetadataNode;
+import javax.imageio.stream.ImageOutputStream;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class AnimatedGlyphServiceTest {
+    @TempDir
+    Path tempDirectory;
+
+    @Test
+    void generatedShaderIncludesAnimatedGifTextColors() throws Exception {
+        Path gifDirectory = Files.createDirectories(tempDirectory.resolve("gifs"));
+        writeTwoFrameGif(gifDirectory.resolve("pulse.gif"));
+
+        SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(tempDirectory.toFile());
+        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("AnimatedGlyphServiceTest"));
+        when(plugin.getResource("pack-assets/text.fsh")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("pack-assets/text.fsh"));
+
+        AnimatedGlyphService service = new AnimatedGlyphService(plugin);
+        AnimatedGlyphService.PackResult result = service.generate();
+
+        assertEquals(1, result.gifCount());
+        assertEquals(2, result.frameCount());
+        assertEquals(net.kyori.adventure.text.format.TextColor.color(0x0000FE), service.chatColor("PULSE"));
+        String shader = Files.readString(tempDirectory.resolve("resource-pack/assets/minecraft/shaders/core/text.fsh"));
+        assertEquals(1, shader.split("#version", -1).length - 1);
+        assertTrue(shader.startsWith("#version 330"));
+        assertTrue(shader.contains("if (paletteIndex == 0) return 2;"));
+        assertTrue(shader.contains("case 0: return vec3(1.000000, 0.000000, 0.000000);"));
+        assertTrue(shader.contains("case 1: return vec3(0.000000, 0.000000, 1.000000);"));
+        assertFalse(shader.contains("${"));
+    }
+
+    private void writeTwoFrameGif(Path path) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
+        ImageWriter writer = writers.next();
+        try (ImageOutputStream output = ImageIO.createImageOutputStream(path.toFile())) {
+            writer.setOutput(output);
+            writer.prepareWriteSequence(null);
+            ImageWriteParam parameters = writer.getDefaultWriteParam();
+            for (int color : new int[] {0xFFFF0000, 0xFF0000FF}) {
+                BufferedImage frame = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < frame.getHeight(); y++) {
+                    for (int x = 0; x < frame.getWidth(); x++) {
+                        frame.setRGB(x, y, color);
+                    }
+                }
+                IIOMetadata metadata = writer.getDefaultImageMetadata(
+                    ImageTypeSpecifier.createFromRenderedImage(frame), parameters);
+                String format = metadata.getNativeMetadataFormatName();
+                IIOMetadataNode root = (IIOMetadataNode) metadata.getAsTree(format);
+                IIOMetadataNode control = child(root, "GraphicControlExtension");
+                control.setAttribute("disposalMethod", "none");
+                control.setAttribute("userInputFlag", "FALSE");
+                control.setAttribute("transparentColorFlag", "FALSE");
+                control.setAttribute("delayTime", "5");
+                control.setAttribute("transparentColorIndex", "0");
+                metadata.setFromTree(format, root);
+                writer.writeToSequence(new IIOImage(frame, null, metadata), parameters);
+            }
+            writer.endWriteSequence();
+        } finally {
+            writer.dispose();
+        }
+    }
+
+    private IIOMetadataNode child(IIOMetadataNode parent, String name) {
+        for (int index = 0; index < parent.getChildNodes().getLength(); index++) {
+            if (parent.getChildNodes().item(index).getNodeName().equals(name)) {
+                return (IIOMetadataNode) parent.getChildNodes().item(index);
+            }
+        }
+        IIOMetadataNode result = new IIOMetadataNode(name);
+        parent.appendChild(result);
+        return result;
+    }
+}

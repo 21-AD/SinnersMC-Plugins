@@ -47,6 +47,7 @@ public final class SinnerChatPlugin extends JavaPlugin {
         } catch (IOException exception) {
             getLogger().severe("Unable to generate animated chat glyphs: " + exception.getMessage());
         }
+        animatedGlyphs.validateChatColorReferences();
         if (!animatedGlyphs.names().isEmpty() && getConfig().getString("resource-pack.url", "").isBlank()) {
             getLogger().warning("Animated glyphs are ready, but resource-pack.url is empty. Host plugins/SinnerChat/resource-pack.zip over HTTPS to send the required pack to players.");
         }
@@ -68,9 +69,14 @@ public final class SinnerChatPlugin extends JavaPlugin {
             .forEach(registration -> registerHook(registration.getProvider()));
 
         getServer().getPluginManager().registerEvents(new DefaultChatListener(this), this);
-        getCommand("sinnerchat").setExecutor(new SinnerChatCommand(this));
-        getCommand("chatcolor").setExecutor(new SinnerChatCommand(this));
-        getCommand("chatgradient").setExecutor(new ChatGradientCommand(this));
+        SinnerChatCommand chatCommand = new SinnerChatCommand(this);
+        getCommand("sinnerchat").setExecutor(chatCommand);
+        getCommand("sinnerchat").setTabCompleter(chatCommand);
+        getCommand("chatcolor").setExecutor(chatCommand);
+        getCommand("chatcolor").setTabCompleter(chatCommand);
+        ChatGradientCommand gradientCommand = new ChatGradientCommand(this);
+        getCommand("chatgradient").setExecutor(gradientCommand);
+        getCommand("chatgradient").setTabCompleter(gradientCommand);
         getLogger().info("SinnerChat enabled with local chat transport.");
     }
 

@@ -40,19 +40,31 @@ public final class MiniMessageChatFormatter {
             "chat.format",
             "<prefix><gray><player></gray><dark_gray>: <reset><message><suffix>"
         ));
+        template = LegacyColorCodes.toMiniMessage(template);
         ChatProfileStore.ChatProfile profile = plugin.profiles().get(player.getUniqueId());
         String colorId = profile.chatColor().isBlank()
             ? plugin.getConfig().getString("chat.default-color", "white")
             : profile.chatColor();
-        List<String> gradientStops = plugin.getConfig().getStringList("chat-colors." + colorId + ".gradient");
+        String gifName = plugin.getConfig().getString("chat-colors." + colorId + ".gif", "");
+        TextColor animatedColor = plugin.animatedGlyphs().chatColor(gifName);
+        List<String> gradientStops = plugin.getConfig().getStringList("chat-colors." + colorId + ".gradient")
+            .stream()
+            .map(LegacyColorCodes::gradientStop)
+            .toList();
         if (gradientStops.size() >= 2) {
-            String gradientTemplate = "<gradient:" + String.join(":", gradientStops) + "><message></gradient>";
-            TagResolver gradientMessage = TagResolver.resolver("message", Tag.inserting(message));
-            message = miniMessage.deserialize(gradientTemplate,
-                TagResolver.resolver(gradientMessage, plugin.animatedGlyphs().tagResolver()));
+            if (animatedColor != null) {
+                message = message.color(animatedColor);
+            } else {
+                String gradientTemplate = "<gradient:" + String.join(":", gradientStops) + "><message></gradient>";
+                TagResolver gradientMessage = TagResolver.resolver("message", Tag.inserting(message));
+                message = miniMessage.deserialize(gradientTemplate,
+                    TagResolver.resolver(gradientMessage, plugin.animatedGlyphs().tagResolver()));
+            }
+        } else if (animatedColor != null) {
+            message = message.color(animatedColor);
         } else {
             String hexColor = plugin.getConfig().getString("chat-colors." + colorId + ".hex", "#FFFFFF");
-            TextColor baseColor = TextColor.fromHexString(hexColor);
+            TextColor baseColor = LegacyColorCodes.color(hexColor);
             if (baseColor != null) {
                 message = message.color(baseColor);
             }
@@ -77,7 +89,7 @@ public final class MiniMessageChatFormatter {
     }
 
     public Component deserialize(String miniMessageText) {
-        return miniMessage.deserialize(miniMessageText, plugin.animatedGlyphs().tagResolver());
+        return miniMessage.deserialize(LegacyColorCodes.toMiniMessage(miniMessageText), plugin.animatedGlyphs().tagResolver());
     }
 
     public String plainText(Component component) {

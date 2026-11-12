@@ -15,7 +15,7 @@ commands:
     description: Choose or purchase a chat color.
     aliases: [chatcolour]
     permission: sinnerchat.use
-    usage: /chatcolor <list|current|buy|enable> [color]
+    usage: /chatcolor <gui|list|current|buy|enable> [color] [credits|coins]
   chatgradient:
     description: Create, list, and remove purchasable chat gradients.
     aliases: [chatgradients]

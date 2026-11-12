@@ -4,6 +4,7 @@ import dev.sinnerchat.SinnerChatPlugin;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 
 import java.util.ArrayList;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-public final class ChatGradientCommand implements CommandExecutor {
+public final class ChatGradientCommand implements CommandExecutor, TabCompleter {
     private static final Pattern ID_PATTERN = Pattern.compile("[a-z0-9_-]{1,32}");
     private static final Pattern HEX_PATTERN = Pattern.compile("#[0-9a-fA-F]{6}");
 
@@ -87,6 +88,27 @@ public final class ChatGradientCommand implements CommandExecutor {
         return true;
     }
 
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!sender.hasPermission("sinnerchat.admin")) {
+            return List.of();
+        }
+        if (args.length == 1) {
+            return matching(List.of("add", "list", "remove"), args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("remove")) {
+            ConfigurationSection colors = plugin.getConfig().getConfigurationSection("chat-colors");
+            if (colors == null) {
+                return List.of();
+            }
+            List<String> gradients = colors.getKeys(false).stream()
+                .filter(id -> !colors.getStringList(id + ".gradient").isEmpty())
+                .toList();
+            return matching(gradients, args[1]);
+        }
+        return List.of();
+    }
+
     private void listGradients(CommandSender sender) {
         ConfigurationSection colors = plugin.getConfig().getConfigurationSection("chat-colors");
         List<String> gradients = new ArrayList<>();
@@ -119,6 +141,13 @@ public final class ChatGradientCommand implements CommandExecutor {
     private String titleCase(String id) {
         String spaced = id.replace('_', ' ').replace('-', ' ');
         return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
+    }
+
+    private List<String> matching(List<String> options, String prefix) {
+        String normalized = prefix.toLowerCase(Locale.ROOT);
+        return options.stream()
+            .filter(option -> option.toLowerCase(Locale.ROOT).startsWith(normalized))
+            .toList();
     }
 
     private void sendUsage(CommandSender sender) {

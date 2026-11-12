@@ -9,14 +9,17 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.OptionalDouble;
 
-public final class SinnerChatCommand implements CommandExecutor {
+public final class SinnerChatCommand implements CommandExecutor, TabCompleter {
     private final SinnerChatPlugin plugin;
 
     public SinnerChatCommand(SinnerChatPlugin plugin) {
@@ -100,6 +103,55 @@ public final class SinnerChatCommand implements CommandExecutor {
         return true;
     }
 
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 0) {
+            return List.of();
+        }
+        if (command.getName().equalsIgnoreCase("chatcolor")) {
+            return completeChatColor(args);
+        }
+        if (!sender.hasPermission("sinnerchat.admin")) {
+            return List.of();
+        }
+        if (args.length == 1) {
+            return matching(List.of("prefix", "suffix", "gif", "reload"), args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("gif")) {
+            return matching(List.of("generate", "list", "reload"), args[1]);
+        }
+        if ((args[0].equalsIgnoreCase("prefix") || args[0].equalsIgnoreCase("suffix"))
+            && args.length == 2) {
+            return matching(List.of("set", "clear"), args[1]);
+        }
+        if ((args[0].equalsIgnoreCase("prefix") || args[0].equalsIgnoreCase("suffix"))
+            && args.length == 3) {
+            return matching(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[2]);
+        }
+        return List.of();
+    }
+
+    private List<String> completeChatColor(String[] args) {
+        if (args.length == 1) {
+            return matching(List.of("gui", "list", "current", "buy", "enable"), args[0]);
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("buy") || args[0].equalsIgnoreCase("enable"))) {
+            ConfigurationSection colors = plugin.getConfig().getConfigurationSection("chat-colors");
+            return colors == null ? List.of() : matching(new ArrayList<>(colors.getKeys(false)), args[1]);
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("buy")) {
+            return matching(List.of("credits", "coins"), args[2]);
+        }
+        return List.of();
+    }
+
+    private List<String> matching(List<String> options, String prefix) {
+        String normalized = prefix.toLowerCase(Locale.ROOT);
+        return options.stream()
+            .filter(option -> option.toLowerCase(Locale.ROOT).startsWith(normalized))
+            .toList();
+    }
+
     private boolean requireAdmin(CommandSender sender) {
         if (sender.hasPermission("sinnerchat.admin")) {
             return true;
@@ -140,7 +192,7 @@ public final class SinnerChatCommand implements CommandExecutor {
             String selected = profile.chatColor().isBlank()
                 ? plugin.getConfig().getString("chat.default-color", "white")
                 : profile.chatColor();
-            sender.sendMessage("Current chat color: " + displayName(selected));
+            sender.sendMessage(plugin.formatter().deserialize("Current chat color: " + displayName(selected)));
             return true;
         }
         if (args.length < 2) {
@@ -163,7 +215,7 @@ public final class SinnerChatCommand implements CommandExecutor {
                 return true;
             }
             plugin.profiles().setChatColor(player.getUniqueId(), colorId);
-            sender.sendMessage("Enabled chat color: " + displayName(colorId));
+            sender.sendMessage(plugin.formatter().deserialize("Enabled chat color: " + displayName(colorId)));
             return true;
         }
         if (!operation.equals("buy")) {
@@ -218,7 +270,8 @@ public final class SinnerChatCommand implements CommandExecutor {
             sender.sendMessage("The color could not be saved; no payment was retained.");
             return true;
         }
-        sender.sendMessage("Purchased " + displayName(colorId) + " chat color for " + plugin.formatCredits(cost) + " " + currency + ". Use /chatcolor enable " + colorId + ".");
+        sender.sendMessage(plugin.formatter().deserialize("Purchased " + displayName(colorId) + " chat color for "
+            + plugin.formatCredits(cost) + " " + currency + ". Use /chatcolor enable " + colorId + "."));
         return true;
     }
 
@@ -244,7 +297,7 @@ public final class SinnerChatCommand implements CommandExecutor {
             String credits = creditPrice.isPresent() ? plugin.formatCredits(creditPrice.getAsDouble()) + " Credits" : "Credits unavailable";
             String coins = colors.isSet(coinPath) ? coinPrice.isPresent() ? " or " + plugin.formatCredits(coinPrice.getAsDouble()) + " Coins" : " or Coins unavailable" : "";
             String state = id.equalsIgnoreCase(selected) ? " [selected]" : unlocked ? " [owned]" : " [buy: " + credits + coins + "]";
-            sender.sendMessage("- " + displayName(id) + state);
+            sender.sendMessage(plugin.formatter().deserialize("- " + displayName(id) + state));
         }
     }
 

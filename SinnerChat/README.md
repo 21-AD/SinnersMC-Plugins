@@ -24,7 +24,7 @@ On pushes to `main` that change the plugin build or source, GitHub Actions copie
 
 Chat templates, prefixes, and suffixes use MiniMessage. Hex colors, gradients, rainbow colors, and text decorations are supported. Player message formatting is controlled by `chat.allow-player-formatting`.
 
-The `chat.format` template supports `<prefix>`, `<player>`, `<message>`, and `<suffix>`. For example, `<#ff8800>text</#ff8800>` uses a hex color and `<gradient:#ff0000:#0000ff>text</gradient>` creates a gradient. SinnerCred's `ChatMessages.yml` configures SinnerCred messages only; SinnerChat command responses are not configured there.
+The `chat.format` template supports `<prefix>`, `<player>`, `<message>`, and `<suffix>`. For example, `<#ff8800>text</#ff8800>` uses a hex color and `<gradient:#ff0000:#0000ff>text</gradient>` creates a gradient. Configured chat templates, default prefixes/suffixes, and resource-pack prompts also accept Minecraft legacy codes such as `&c`, `&l`, and hex forms `&#ff8800` or `&x&f&f&8&8&0&0`. Quote YAML values containing ampersands. SinnerCred's `ChatMessages.yml` configures SinnerCred messages only; SinnerChat command responses are not configured there.
 
 Admin commands:
 
@@ -50,6 +50,19 @@ Set `chat.default-color` to the free color ID. Additional entries under `chat-co
 ```
 
 Selected and unlocked color IDs are saved with each player's chat profile. `/chatcolor buy <color>` defaults to Credits. Specify `coins` to use the configured `cost-coins`; colors without that price cannot be bought with Coins. The bundled example prices use a 1:1 numeric ratio, which can be changed per color; no currency conversion occurs. Add `cost-coins` to existing custom colors to enable the option.
+
+An entry can use `gif: <name>` instead of `hex` or `gradient` to animate the chat text with a GIF palette. Each GIF frame is reduced to its average visible color; the custom client resource pack animates that color over every character. For example:
+
+```yaml
+chat-colors:
+  ember:
+    display-name: "&6Ember"
+    gif: ember
+    cost-credits: 0
+    cost-coins: 0
+```
+
+Put `ember.gif` in `plugins/SinnerChat/gifs`, run `/sinnerchat gif generate`, and host the generated ZIP at a URL reachable by clients. Add `ember` to `chat-colors`, then players can unlock it with `/chatcolor buy ember` and select it using `/chatcolor enable ember`. GIF colors take precedence over `gradient` and `hex` when more than one is present.
 
 Example color in `config.yml`:
 
@@ -82,9 +95,9 @@ Other plugins can listen for `SinnerChatMessageEvent`, register a `SinnerChatHoo
 
 ## Resource Packs And GIFs
 
-Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif generate`. SinnerChat samples the animation, emits a Minecraft 26.3 resource-pack ZIP, maps frames to `<gif:name>` MiniMessage tags, and updates the pack SHA-1 in config. The command reports the ZIP location and hash.
+Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif generate`. SinnerChat samples the animation, emits a Minecraft 26.3 resource-pack ZIP, maps frames to `<gif:name>` MiniMessage tags and to GIF-backed chat colors, and updates the pack SHA-1 in config. The command reports the ZIP location and hash. `/sinnerchat gif list` lists the generated GIF names. The image tag `<gif:name>` displays the GIF itself; the `gif: name` chat-color config option instead uses each frame's average visible color to color regular text.
 
-Host the ZIP at an HTTPS URL and set `resource-pack.url` so clients receive it. Set `resource-pack.required: true` to disconnect players who reject it. Animated glyphs use a version-specific core text shader override; packs that replace `assets/minecraft/shaders/core/text.fsh` may conflict, and Minecraft updates can require shader adjustments. The generated pack targets format 97.1 (Minecraft 26.3).
+Host the ZIP at a publicly reachable HTTPS URL and set `resource-pack.url` so clients receive it. `localhost` refers to each player's own computer, so it only works when the Minecraft client can access the same local web server. Clients must accept/download the server pack to see the animated glyphs and colors. Set `resource-pack.required: true` to disconnect players who reject it. Animated glyphs use a version-specific core text shader override; packs that replace `assets/minecraft/shaders/core/text.fsh` may conflict, and Minecraft updates can require shader adjustments. The generated pack targets format 97.1 (Minecraft 26.3).
 
 ## Verification
 

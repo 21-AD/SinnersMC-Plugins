@@ -3,6 +3,7 @@ package dev.sinnerchat.chat;
 import dev.sinnerchat.SinnerChatPlugin;
 import dev.sinnerchat.api.CurrencyPayment;
 import dev.sinnerchat.profile.ChatProfileStore;
+import net.kyori.adventure.text.Component;
 import org.bukkit.command.Command;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class ChatColorPurchaseTest {
@@ -39,6 +41,9 @@ class ChatColorPurchaseTest {
         config.set("chat-colors.aqua.cost-credits", 25);
         config.set("chat-colors.aqua.cost-coins", 50);
         when(plugin.getConfig()).thenReturn(config);
+        MiniMessageChatFormatter formatter = mock(MiniMessageChatFormatter.class);
+        when(plugin.formatter()).thenReturn(formatter);
+        when(formatter.deserialize(anyString())).thenAnswer(invocation -> Component.text((String) invocation.getArgument(0)));
         when(plugin.profiles()).thenReturn(profiles);
         when(plugin.currencyPayment(true)).thenReturn(coins);
         when(plugin.currencyPayment(false)).thenReturn(credits);

@@ -27,6 +27,8 @@ chat-colors:
     hex: "#FF55FF"
     cost-credits: 75
     cost-coins: 75
+  # For an animated color, use gif: <name> to reference plugins/SinnerChat/gifs/<name>.gif.
+  # The GIF frame's average visible color is animated across the chat text.
 
 integrations:
   placeholderapi: true

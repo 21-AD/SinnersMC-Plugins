@@ -56,6 +56,7 @@ public final class AnimatedGlyphService {
     private final Path archivePath;
     private final Path glyphIndexPath;
     private Map<String, AnimatedGlyph> glyphs = Map.of();
+    private Map<String, Integer> chatColorIds = Map.of();
     private int frameSize;
     private int frameTimeTicks;
     private int glyphHeight;
@@ -116,6 +117,7 @@ public final class AnimatedGlyphService {
         Files.createDirectories(gifAssets);
 
         Map<String, AnimatedGlyph> nextGlyphs = new LinkedHashMap<>();
+        Map<String, List<Integer>> chatColors = new LinkedHashMap<>();
         List<FontProvider> animatedProviders = new ArrayList<>();
         List<FontProvider> staticProviders = new ArrayList<>();
         int nextCodePoint = FIRST_CODE_POINT;
@@ -130,6 +132,9 @@ public final class AnimatedGlyphService {
             if (nextGlyphs.containsKey(name)) {
                 plugin.getLogger().warning("Ignoring duplicate GIF name: " + name);
                 continue;
+            }
+            if (chatColors.size() >= 254) {
+                throw new IOException("Too many GIF palettes for animated chat colors (maximum 254).");
             }
 
             GifAnimation animation = readGif(inputGif);
@@ -151,6 +156,7 @@ public final class AnimatedGlyphService {
                 (sampledFrames.size() == 1 ? staticProviders : animatedProviders).add(provider);
             }
             nextGlyphs.put(name, new AnimatedGlyph(name, codePoints, sampledFrames.size() > 1, frameSize));
+            chatColors.put(name, sampledFrames.stream().map(AnimatedGlyphService::averageColor).toList());
             totalFrames += sampledFrames.size();
             plugin.getLogger().info("Prepared GIF glyph '" + name + "' with " + sampledFrames.size() + " frames.");
         }
@@ -159,11 +165,12 @@ public final class AnimatedGlyphService {
         writeFont(assets.resolve("sinnerchat/font/static.json"), staticProviders);
         writeSpacerFont(assets.resolve("sinnerchat/font/spacer.json"));
         writePackMetadata(generatedDirectory.resolve("pack.mcmeta"));
-        writeShader(assets.resolve("minecraft/shaders/core/text.fsh"));
+        writeShader(assets.resolve("minecraft/shaders/core/text.fsh"), chatColors);
         String hash = zipPack();
 
         glyphs = Map.copyOf(nextGlyphs);
-        saveGlyphIndex(nextGlyphs);
+        chatColorIds = chatColorIds(chatColors);
+        saveGlyphIndex(nextGlyphs, chatColors);
         plugin.getConfig().set("resource-pack.sha1", hash);
         plugin.saveConfig();
         return new PackResult(nextGlyphs.size(), totalFrames, archivePath, hash);
@@ -177,18 +184,71 @@ public final class AnimatedGlyphService {
         return archivePath;
     }
 
+    public TextColor chatColor(String name) {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        Integer paletteId = chatColorIds.get(name.toLowerCase(Locale.ROOT));
+        return paletteId == null ? null : TextColor.color(chatColorMarker(paletteId));
+    }
+
+    public void validateChatColorReferences() {
+        ConfigurationSection colors = plugin.getConfig().getConfigurationSection("chat-colors");
+        if (colors == null) {
+            return;
+        }
+        for (String id : colors.getKeys(false)) {
+            String gifName = colors.getString(id + ".gif", "").trim();
+            if (!gifName.isEmpty() && !chatColorIds.containsKey(gifName.toLowerCase(Locale.ROOT))) {
+                plugin.getLogger().warning("Chat color '" + id + "' references GIF '" + gifName
+                    + "', but that GIF has no generated color palette.");
+            }
+        }
+    }
+
+    static int chatColorMarker(int paletteId) {
+        if (paletteId < 0 || paletteId > 253) {
+            throw new IllegalArgumentException("GIF palette ID must be between 0 and 253.");
+        }
+        return (paletteId << 16) | 0xFE;
+    }
+
+    static int averageColor(BufferedImage image) {
+        long red = 0L;
+        long green = 0L;
+        long blue = 0L;
+        long alpha = 0L;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                int pixelAlpha = pixel >>> 24;
+                red += (long) ((pixel >>> 16) & 0xFF) * pixelAlpha;
+                green += (long) ((pixel >>> 8) & 0xFF) * pixelAlpha;
+                blue += (long) (pixel & 0xFF) * pixelAlpha;
+                alpha += pixelAlpha;
+            }
+        }
+        if (alpha == 0L) {
+            return 0xFFFFFF;
+        }
+        return ((int) (red / alpha) << 16) | ((int) (green / alpha) << 8) | (int) (blue / alpha);
+    }
+
     private void loadGlyphIndex() {
         if (!Files.isRegularFile(glyphIndexPath)) {
             glyphs = Map.of();
+            chatColorIds = Map.of();
             return;
         }
         FileConfiguration index = YamlConfiguration.loadConfiguration(glyphIndexPath.toFile());
         ConfigurationSection section = index.getConfigurationSection("glyphs");
         if (section == null) {
             glyphs = Map.of();
+            chatColorIds = Map.of();
             return;
         }
         Map<String, AnimatedGlyph> loaded = new LinkedHashMap<>();
+        Map<String, Integer> loadedChatColorIds = new LinkedHashMap<>();
         for (String name : section.getKeys(false)) {
             List<Integer> codePoints = index.getIntegerList("glyphs." + name + ".code-points");
             if (!codePoints.isEmpty()) {
@@ -198,19 +258,37 @@ public final class AnimatedGlyphService {
                     index.getBoolean("glyphs." + name + ".animated", codePoints.size() > 1),
                     index.getInt("glyphs." + name + ".size", frameSize)
                 ));
+                List<Integer> palette = index.getIntegerList("glyphs." + name + ".chat-color-frames");
+                int paletteId = index.getInt("glyphs." + name + ".chat-color-id", -1);
+                if (!palette.isEmpty() && paletteId >= 0 && paletteId <= 253) {
+                    loadedChatColorIds.put(name, paletteId);
+                }
             }
         }
         glyphs = Map.copyOf(loaded);
+        chatColorIds = Map.copyOf(loadedChatColorIds);
     }
 
-    private void saveGlyphIndex(Map<String, AnimatedGlyph> values) throws IOException {
+    private void saveGlyphIndex(Map<String, AnimatedGlyph> values, Map<String, List<Integer>> chatColors) throws IOException {
         FileConfiguration index = new YamlConfiguration();
+        Map<String, Integer> paletteIds = chatColorIds(chatColors);
         values.forEach((name, glyph) -> {
             index.set("glyphs." + name + ".code-points", glyph.codePoints());
             index.set("glyphs." + name + ".animated", glyph.animated());
             index.set("glyphs." + name + ".size", glyph.size());
+            index.set("glyphs." + name + ".chat-color-id", paletteIds.get(name));
+            index.set("glyphs." + name + ".chat-color-frames", chatColors.get(name));
         });
         index.save(glyphIndexPath.toFile());
+    }
+
+    private Map<String, Integer> chatColorIds(Map<String, List<Integer>> palettes) {
+        Map<String, Integer> ids = new LinkedHashMap<>();
+        int index = 0;
+        for (String name : palettes.keySet()) {
+            ids.put(name, index++);
+        }
+        return Map.copyOf(ids);
     }
 
     private void readSettings() {
@@ -394,16 +472,40 @@ public final class AnimatedGlyphService {
         Files.writeString(path, metadata, StandardCharsets.UTF_8);
     }
 
-    private void writeShader(Path path) throws IOException {
+    private void writeShader(Path path, Map<String, List<Integer>> chatColors) throws IOException {
+        StringBuilder frameCounts = new StringBuilder();
+        StringBuilder colorCases = new StringBuilder();
+        int paletteId = 0;
+        for (List<Integer> palette : chatColors.values()) {
+            frameCounts.append("    if (paletteIndex == ").append(paletteId).append(") return ")
+                .append(palette.size()).append(";\n");
+            colorCases.append("    if (paletteIndex == ").append(paletteId).append(") {\n")
+                .append("        switch (frameIndex) {\n");
+            for (int frameIndex = 0; frameIndex < palette.size(); frameIndex++) {
+                colorCases.append("            case ").append(frameIndex).append(": return ")
+                    .append(glslColor(palette.get(frameIndex))).append(";\n");
+            }
+            colorCases.append("        }\n    }\n");
+            paletteId++;
+        }
         try (InputStream input = plugin.getResource("pack-assets/text.fsh")) {
             if (input == null) {
                 throw new IOException("Missing SinnerChat 26.3 text shader template.");
             }
             String shader = new String(input.readAllBytes(), StandardCharsets.UTF_8)
-                .replace("${FRAME_TIME_TICKS}", Integer.toString(frameTimeTicks));
+                .replace("${FRAME_TIME_TICKS}", Integer.toString(frameTimeTicks))
+                .replace("${ANIMATED_COLOR_FRAME_COUNTS}", frameCounts)
+                .replace("${ANIMATED_COLOR_CASES}", colorCases);
             Files.createDirectories(path.getParent());
             Files.writeString(path, shader, StandardCharsets.UTF_8);
         }
+    }
+
+    private String glslColor(int rgb) {
+        return String.format(Locale.ROOT, "vec3(%.6f, %.6f, %.6f)",
+            ((rgb >>> 16) & 0xFF) / 255.0,
+            ((rgb >>> 8) & 0xFF) / 255.0,
+            (rgb & 0xFF) / 255.0);
     }
 
     private String zipPack() throws IOException {
