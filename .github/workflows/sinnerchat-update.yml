@@ -91,7 +91,7 @@ jobs:
                 fields: [
                   {
                     name: "Highlights",
-                    value: "Improved animated text shadows and reduced interference with ordinary text colors.\nWhite remains the default; animated rainbow Ember is available as a free option.\nUpdate your hosted resource pack after restarting.",
+                    value: "Experimental spatial GIF patterns can now animate inside chat text.\nThe existing GIF color-taker mode and white default remain available.\nUpdate your hosted resource pack after restarting.",
                     inline: false
                   },
                   {

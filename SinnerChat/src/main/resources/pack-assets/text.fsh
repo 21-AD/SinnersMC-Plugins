@@ -7,6 +7,7 @@
 
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
+#include <minecraft:projection.glsl>
 #include <minecraft:oit.glsl>
 
 uniform sampler2D Sampler0;
@@ -51,6 +52,14 @@ vec3 animatedChatColor(int paletteIndex, int frameIndex) {
     return vec3(1.0);
 }
 
+${SPATIAL_GIF_SHADER}
+
+bool decodeSpatialChatColor(out int paletteIndex) {
+    ivec3 encoded = ivec3(round(vertexColor.rgb * 255.0));
+    paletteIndex = encoded.r;
+    return encoded.b == 254 && encoded.g == 2 && spatialFrameCount(paletteIndex) > 0;
+}
+
 vec4 applySinnerChatFog(vec4 color) {
     #ifdef OIT_ACCUMULATE
     color = sampleColorForAccumulation(color);
@@ -88,7 +97,9 @@ void main() {
         color = texColor * ColorModulator;
     } else {
         int paletteIndex;
-        if (decodeAnimatedChatColor(paletteIndex)) {
+        if (decodeSpatialChatColor(paletteIndex)) {
+            color = texColor * spatialGifColor(paletteIndex) * vec4(1.0, 1.0, 1.0, vertexColor.a) * ColorModulator;
+        } else if (decodeAnimatedChatColor(paletteIndex)) {
             int paletteFrames = animatedChatColorFrameCount(paletteIndex);
             if (paletteFrames > 0) {
                 int activeFrame = int(floor(mod(GameTime * 24000.0 / float(${FRAME_TIME_TICKS}), float(paletteFrames))));

@@ -24,6 +24,37 @@ import static org.mockito.Mockito.when;
 
 class MiniMessageChatFormatterTest {
     @Test
+    void spatialUsageAppliesTheNamedSpatialMarker() {
+        SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
+        ChatHookManager hooks = mock(ChatHookManager.class);
+        ChatProfileStore profiles = mock(ChatProfileStore.class);
+        AnimatedGlyphService glyphs = mock(AnimatedGlyphService.class);
+        Player player = mock(Player.class);
+        UUID playerId = UUID.randomUUID();
+        TextColor marker = TextColor.color(0x0002FE);
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("chat.format", "<message>");
+        config.set("chat.default-color", "sparkle");
+        config.set("chat-colors.sparkle.gif", "stars");
+        config.set("chat-colors.sparkle.Usage", "gif");
+        when(plugin.getConfig()).thenReturn(config);
+        when(plugin.hooks()).thenReturn(hooks);
+        when(plugin.profiles()).thenReturn(profiles);
+        when(plugin.animatedGlyphs()).thenReturn(glyphs);
+        when(player.getUniqueId()).thenReturn(playerId);
+        when(player.getName()).thenReturn("Player");
+        when(profiles.get(playerId)).thenReturn(new ChatProfileStore.ChatProfile("", "", "", Set.of()));
+        when(hooks.resolvePlaceholders(eq(player), anyString())).thenAnswer(invocation -> invocation.getArgument(1));
+        when(glyphs.spatialChatColor("sparkle")).thenReturn(marker);
+        when(glyphs.tagResolver()).thenReturn(TagResolver.builder().build());
+
+        Component formatted = new MiniMessageChatFormatter(plugin).format(player, "Moving text", true);
+        verify(glyphs).spatialChatColor("sparkle");
+        assertTrue(hasColor(formatted, marker));
+        assertTrue(hasShadow(formatted, ShadowColor.none()));
+    }
+
+    @Test
     void configuredGifColorIsAppliedToThePlayerMessage() {
         SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
         ChatHookManager hooks = mock(ChatHookManager.class);

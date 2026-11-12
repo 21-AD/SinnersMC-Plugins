@@ -10,6 +10,10 @@ chat-colors:
   ember:
     display-name: "&6Ember"
     gif: ember
+    Usage: color
+    background:
+      enabled: false
+      color: "#FFFFFF"
     cost-credits: 0
     cost-coins: 0
   white:
@@ -33,7 +37,10 @@ chat-colors:
     cost-credits: 75
     cost-coins: 75
   # Add future animated colors here. Set gif to the matching GIF filename without ".gif".
-  # Frames animate the text using their average visible color.
+  # Usage: color uses the average visible color; Usage: gif shows a spatial pattern.
+  # Spatial mode supports at most two chat-color entries in one resource pack.
+  # For Usage: gif, background.enabled fills transparent pixels with background.color.
+  # Otherwise transparent pixels make the corresponding text invisible.
 
 integrations:
   placeholderapi: true

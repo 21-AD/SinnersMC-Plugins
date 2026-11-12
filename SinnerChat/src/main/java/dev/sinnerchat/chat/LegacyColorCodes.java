@@ -5,7 +5,7 @@ import net.kyori.adventure.text.format.TextColor;
 import java.util.Locale;
 import java.util.Map;
 
-final class LegacyColorCodes {
+public final class LegacyColorCodes {
     private static final Map<Character, String> TAGS = Map.ofEntries(
         Map.entry('0', "black"),
         Map.entry('1', "dark_blue"),
@@ -88,7 +88,7 @@ final class LegacyColorCodes {
         return input;
     }
 
-    static TextColor color(String input) {
+    public static TextColor color(String input) {
         String stop = gradientStop(input);
         if (stop == null) {
             return null;

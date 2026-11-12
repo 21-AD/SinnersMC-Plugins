@@ -36,6 +36,7 @@ public final class SinnerChatCommand implements CommandExecutor, TabCompleter {
                 return true;
             }
             plugin.reloadConfig();
+            plugin.animatedGlyphs().validateChatColorReferences();
             plugin.refreshBetterGuiColorMenu();
             sender.sendMessage("SinnerChat configuration reloaded.");
             return true;

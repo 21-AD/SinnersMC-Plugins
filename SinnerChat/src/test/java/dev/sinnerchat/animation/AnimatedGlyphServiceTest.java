@@ -28,6 +28,8 @@ import java.util.zip.ZipFile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -35,6 +37,70 @@ import static org.mockito.Mockito.when;
 class AnimatedGlyphServiceTest {
     @TempDir
     Path tempDirectory;
+
+    @Test
+    void spatialEncodingPreservesPositionFramesAndTransparentPixels() {
+        BufferedImage first = new BufferedImage(SpatialGif.WIDTH, SpatialGif.HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage second = new BufferedImage(SpatialGif.WIDTH, SpatialGif.HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        first.setRGB(0, 0, 0xFFFF0000);
+        first.setRGB(1, 0, 0xFF0000FF);
+        second.setRGB(0, 0, 0xFF0000FF);
+        second.setRGB(1, 0, 0xFFFF0000);
+        var transparent = SpatialGif.encode(java.util.List.of(first, second), 2, null);
+        assertEquals(0xFF0000, decoded(transparent, 0));
+        assertEquals(0x0000FF, decoded(transparent, 1));
+        assertEquals(-1, decoded(transparent, 2));
+        assertEquals(0x0000FF, decoded(transparent, SpatialGif.WIDTH * SpatialGif.HEIGHT));
+        var filled = SpatialGif.encode(java.util.List.of(first), 2, 0x00FF00);
+        assertEquals(0x00FF00, decoded(filled, 2));
+    }
+
+    private int decoded(SpatialGif.Encoded encoded, int pixel) {
+        int index = (encoded.pixels()[pixel / 8] >>> ((pixel % 8) * 4)) & 15;
+        return index == 0 ? -1 : encoded.palette()[index - 1];
+    }
+
+    @Test
+    void generatesTwoNamedSpatialColorsAndRejectsExcess() throws Exception {
+        Path gifs = Files.createDirectories(tempDirectory.resolve("gifs"));
+        writeTwoFrameGif(gifs.resolve("one.gif"));
+        writeTwoFrameGif(gifs.resolve("two.gif"));
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("chat-colors.first.gif", "one");
+        config.set("chat-colors.first.Usage", "gif");
+        config.set("chat-colors.second.gif", "two");
+        config.set("chat-colors.second.Usage", "gif");
+        config.set("chat-colors.second.background.enabled", true);
+        config.set("chat-colors.second.background.color", "&a");
+        SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(tempDirectory.toFile());
+        when(plugin.getConfig()).thenReturn(config);
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("AnimatedGlyphServiceTest"));
+        when(plugin.getResource("pack-assets/text.fsh")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("pack-assets/text.fsh"));
+
+        AnimatedGlyphService service = new AnimatedGlyphService(plugin);
+        service.generate();
+        assertNotNull(service.spatialChatColor("first"));
+        assertNotNull(service.spatialChatColor("second"));
+        assertNull(service.spatialChatColor("unknown"));
+        assertEquals(TextColor.color(0x0001FE), service.chatColor("one"));
+        String shader = Files.readString(tempDirectory.resolve("resource-pack/assets/minecraft/shaders/core/text.fsh"));
+        assertTrue(shader.contains("const uint spatialData[192]"));
+        assertTrue(shader.contains("if (id == 1) return 2;"));
+        assertFalse(shader.contains("${"));
+
+        config.set("chat-colors.third.gif", "one");
+        config.set("chat-colors.third.Usage", "gif");
+        assertThrows(IOException.class, service::generate);
+        assertTrue(Files.isRegularFile(service.archivePath()));
+        config.set("chat-colors.third", null);
+        config.set("chat-colors.second.background.color", "not-a-color");
+        assertThrows(IOException.class, service::generate);
+        config.set("chat-colors.second.background.color", "&a");
+        config.set("chat-colors.second.Usage", "invalid");
+        assertThrows(IOException.class, service::generate);
+    }
 
     @Test
     void generatedShaderIncludesAnimatedGifTextColors() throws Exception {

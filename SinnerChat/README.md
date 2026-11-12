@@ -52,18 +52,40 @@ Set `chat.default-color` to the free color ID. Additional entries under `chat-co
 
 Selected and unlocked color IDs are saved with each player's chat profile. `/chatcolor buy <color>` defaults to Credits. Specify `coins` to use the configured `cost-coins`; colors without that price cannot be bought with Coins. The bundled example prices use a 1:1 numeric ratio, which can be changed per color; no currency conversion occurs. Add `cost-coins` to existing custom colors to enable the option.
 
-An entry can use `gif: <name>` instead of `hex` or `gradient` to animate the chat text with a GIF palette. Each GIF frame is reduced to its average visible color; the custom client resource pack animates that color over every character. To add a GIF, put the file in `plugins/SinnerChat/gifs` and add a named color entry:
+An entry can use `gif: <name>` instead of `hex` or `gradient` to animate chat text. `Usage: color` (the default, including existing configurations) reduces each GIF frame to its average visible color. To add a GIF, put the file in `plugins/SinnerChat/gifs` and add a named color entry:
 
 ```yaml
 chat-colors:
   my-color:
     display-name: "&bMy Color"
     gif: my-color
+    Usage: color
     cost-credits: 0
     cost-coins: 0
 ```
 
 The `gif` value is the GIF filename without `.gif`. Run `/sinnerchat gif generate` after adding or replacing a GIF, then host the generated ZIP at a URL reachable by clients. Players can unlock a custom color with `/chatcolor buy my-color` and select it using `/chatcolor enable my-color`. GIF colors take precedence over `gradient` and `hex` when more than one is present.
+
+For an experimental spatial pattern instead, use `Usage: gif`:
+
+```yaml
+chat-colors:
+  my-pattern:
+    display-name: "&bMy Pattern"
+    gif: my-pattern
+    Usage: gif
+    background:
+      enabled: false
+      color: "#FFFFFF"
+    cost-credits: 0
+    cost-coins: 0
+```
+
+Only the letters reveal the animated image; spatial text has no shadow so transparent pixels remain invisible. The pattern is anchored to the chat window, not to an individual message, so scrolling moves messages across it. It repeats across approximately the default chat width and four normal lines; chat scaling, line spacing, HUD position, and other packs can change the alignment. Each spatial GIF is stretched to 24 x 16 pixels, reduced to at most 16 frames and 15 colors, and retimed approximately. A pack supports at most two spatial color entries; ordinary GIF color-taker entries are unaffected. Some graphics drivers may take time to compile the shader. This is opt-in and requires the resource pack.
+
+With `background.enabled: false`, transparent pixels make the corresponding parts of letters invisible. With it set to `true`, transparent pixels use `background.color` (hex or an `&` Minecraft color code). Partially transparent pixels are composited onto that color; without a background, pixels below 50% opacity are invisible. A checkerboard baked into a GIF is opaque artwork, not transparency, and will remain visible.
+
+After changing `Usage`, a GIF, or its background settings, run `/sinnerchat reload`, then `/sinnerchat gif generate`, and replace the hosted ZIP with the new file. Clients must download the updated pack; if hosting the ZIP manually, reconnect after replacing it so the pack URL and SHA-1 match.
 
 Fresh configs use the free `white` color by default. The animated `ember` color remains available as a free option, and existing selected defaults are preserved. The bundled color animation is “Color changing gradient rainbow” by FormalDude, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Color_changing_gradient_rainbow.gif), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). SinnerChat scales the GIF into resource-pack textures; the source attribution and license are included in the plugin and in the generated resource pack.
 
@@ -98,11 +120,11 @@ Other plugins can listen for `SinnerChatMessageEvent`, register a `SinnerChatHoo
 
 ## Resource Packs And GIFs
 
-Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif generate`. SinnerChat samples the animation, emits a Minecraft 26.3 resource-pack ZIP, maps frames to `<gif:name>` MiniMessage tags and to GIF-backed chat colors, and updates the pack SHA-1 in config. The command reports the ZIP location and hash. `/sinnerchat gif list` lists the generated GIF names. The image tag `<gif:name>` displays the GIF itself; the `gif: name` chat-color config option instead uses each frame's average visible color to color regular text.
+Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif generate`. SinnerChat samples the animation, emits a Minecraft 26.3 resource-pack ZIP, maps frames to `<gif:name>` MiniMessage tags and to GIF-backed chat colors, and updates the pack SHA-1 in config. The command reports the ZIP location and hash. `/sinnerchat gif list` lists the generated GIF names. The image tag `<gif:name>` displays the GIF itself; the `gif: name` chat-color config option colors regular text according to `Usage` as described above.
 
 Host the ZIP at a publicly reachable HTTPS URL and set `resource-pack.url` so clients receive it. `localhost` refers to each player's own computer, so it only works when the Minecraft client can access the same local web server. Clients must accept/download the server pack to see the animated glyphs and colors. Set `resource-pack.required: true` to disconnect players who reject it. Animated glyphs use a version-specific core text shader override; packs that replace `assets/minecraft/shaders/core/text.fsh` may conflict, and Minecraft updates can require shader adjustments. The generated pack targets format 97.1 (Minecraft 26.3).
 
-The shader reserves colors `#xx01FE` for GIF text palettes and `#FEccii` for GIF glyphs, where `cc` is a generated frame count and `ii` a frame index smaller than that count. Avoid these exact colors in ordinary text while the pack is active.
+The shader reserves colors `#xx01FE` for GIF text palettes, `#xx02FE` for generated spatial GIFs, and `#FEccii` for GIF glyphs, where `cc` is a generated frame count and `ii` a frame index smaller than that count. Avoid these exact colors in ordinary text while the pack is active.
 
 ## Verification
 

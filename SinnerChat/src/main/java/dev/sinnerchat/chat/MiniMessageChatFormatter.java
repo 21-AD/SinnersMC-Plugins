@@ -47,13 +47,17 @@ public final class MiniMessageChatFormatter {
             ? plugin.getConfig().getString("chat.default-color", "white")
             : profile.chatColor();
         String gifName = plugin.getConfig().getString("chat-colors." + colorId + ".gif", "");
-        TextColor animatedColor = plugin.animatedGlyphs().chatColor(gifName);
+        String usage = plugin.getConfig().getString("chat-colors." + colorId + ".Usage", "color");
+        TextColor animatedColor = usage.equalsIgnoreCase("gif")
+            ? plugin.animatedGlyphs().spatialChatColor(colorId)
+            : plugin.animatedGlyphs().chatColor(gifName);
         List<String> gradientStops = plugin.getConfig().getStringList("chat-colors." + colorId + ".gradient")
             .stream()
             .map(LegacyColorCodes::gradientStop)
             .toList();
         if (animatedColor != null) {
-            message = message.color(animatedColor).shadowColor(ShadowColor.shadowColor(0xFF000000));
+            message = message.color(animatedColor).shadowColor(usage.equalsIgnoreCase("gif")
+                ? ShadowColor.none() : ShadowColor.shadowColor(0xFF000000));
         } else if (gradientStops.size() >= 2) {
             String gradientTemplate = "<gradient:" + String.join(":", gradientStops) + "><message></gradient>";
             TagResolver gradientMessage = TagResolver.resolver("message", Tag.inserting(message));
