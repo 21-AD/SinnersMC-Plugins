@@ -1,6 +1,10 @@
 package dev.sinnerchat.animation;
 
 import dev.sinnerchat.SinnerChatPlugin;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,14 +53,24 @@ class AnimatedGlyphServiceTest {
 
         assertEquals(1, result.gifCount());
         assertEquals(2, result.frameCount());
-        assertEquals(net.kyori.adventure.text.format.TextColor.color(0x0000FE), service.chatColor("PULSE"));
+        assertEquals(TextColor.color(0x0001FE), service.chatColor("PULSE"));
+        Component glyph = MiniMessage.miniMessage().deserialize("<gif:pulse>", service.tagResolver());
+        assertEquals(2, countShadowlessGlyphFrames(glyph));
         String shader = Files.readString(tempDirectory.resolve("resource-pack/assets/minecraft/shaders/core/text.fsh"));
         assertEquals(1, shader.split("#version", -1).length - 1);
         assertTrue(shader.startsWith("#version 330"));
         assertTrue(shader.contains("if (paletteIndex == 0) return 2;"));
+        assertTrue(shader.contains("if (frameCount == 2) return true;"));
         assertTrue(shader.contains("case 0: return vec3(1.000000, 0.000000, 0.000000);"));
         assertTrue(shader.contains("case 1: return vec3(0.000000, 0.000000, 1.000000);"));
         assertFalse(shader.contains("${"));
+    }
+
+    private long countShadowlessGlyphFrames(Component component) {
+        long count = component.color() != null
+            && component.color().red() == 254
+            && ShadowColor.none().equals(component.shadowColor()) ? 1 : 0;
+        return count + component.children().stream().mapToLong(this::countShadowlessGlyphFrames).sum();
     }
 
     @Test

@@ -23,29 +23,22 @@ layout(location = 3) in vec2 texCoord0;
 layout(location = 0) out vec4 fragColor;
 #endif
 
-bool decodeSinnerChatFrame(out int frameCount, out int frameIndex) {
-    float scale = max(max(vertexColor.r, vertexColor.g), vertexColor.b);
-    if (scale < 0.0001) {
-        return false;
-    }
+bool isAnimatedGlyphFrameCount(int frameCount) {
+    ${ANIMATED_GLYPH_FRAME_COUNTS}
+    return false;
+}
 
-    vec3 encoded = vertexColor.rgb / scale;
-    int marker = int(round(encoded.r * 254.0));
-    frameCount = int(round(encoded.g * 254.0));
-    frameIndex = int(round(encoded.b * 254.0));
-    return marker == 254 && frameCount >= 2 && frameCount <= 254 && frameIndex < frameCount;
+bool decodeSinnerChatFrame(out int frameCount, out int frameIndex) {
+    ivec3 encoded = ivec3(round(vertexColor.rgb * 255.0));
+    frameCount = encoded.g;
+    frameIndex = encoded.b;
+    return encoded.r == 254 && frameIndex < frameCount && isAnimatedGlyphFrameCount(frameCount);
 }
 
 bool decodeAnimatedChatColor(out int paletteIndex) {
-    float scale = max(max(vertexColor.r, vertexColor.g), vertexColor.b);
-    if (scale < 0.0001) {
-        return false;
-    }
-
-    vec3 encoded = vertexColor.rgb / scale;
-    int marker = int(round(encoded.b * 254.0));
-    paletteIndex = int(round(encoded.r * 254.0));
-    return marker == 254 && encoded.g < 0.001 && paletteIndex >= 0 && paletteIndex <= 253;
+    ivec3 encoded = ivec3(round(vertexColor.rgb * 255.0));
+    paletteIndex = encoded.r;
+    return encoded.b == 254 && encoded.g == 1 && paletteIndex <= 253;
 }
 
 int animatedChatColorFrameCount(int paletteIndex) {
@@ -100,7 +93,7 @@ void main() {
             if (paletteFrames > 0) {
                 int activeFrame = int(floor(mod(GameTime * 24000.0 / float(${FRAME_TIME_TICKS}), float(paletteFrames))));
                 vec3 tint = animatedChatColor(paletteIndex, activeFrame);
-                color = vec4(tint, texColor.a * vertexColor.a) * ColorModulator;
+                color = texColor * vec4(tint, vertexColor.a) * ColorModulator;
             } else {
                 color = texColor * vertexColor * ColorModulator;
             }

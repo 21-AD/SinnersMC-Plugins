@@ -3,6 +3,7 @@ package dev.sinnerchat.chat;
 import dev.sinnerchat.SinnerChatPlugin;
 import dev.sinnerchat.profile.ChatProfileStore;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -51,17 +52,13 @@ public final class MiniMessageChatFormatter {
             .stream()
             .map(LegacyColorCodes::gradientStop)
             .toList();
-        if (gradientStops.size() >= 2) {
-            if (animatedColor != null) {
-                message = message.color(animatedColor);
-            } else {
-                String gradientTemplate = "<gradient:" + String.join(":", gradientStops) + "><message></gradient>";
-                TagResolver gradientMessage = TagResolver.resolver("message", Tag.inserting(message));
-                message = miniMessage.deserialize(gradientTemplate,
-                    TagResolver.resolver(gradientMessage, plugin.animatedGlyphs().tagResolver()));
-            }
-        } else if (animatedColor != null) {
-            message = message.color(animatedColor);
+        if (animatedColor != null) {
+            message = message.color(animatedColor).shadowColor(ShadowColor.shadowColor(0xFF000000));
+        } else if (gradientStops.size() >= 2) {
+            String gradientTemplate = "<gradient:" + String.join(":", gradientStops) + "><message></gradient>";
+            TagResolver gradientMessage = TagResolver.resolver("message", Tag.inserting(message));
+            message = miniMessage.deserialize(gradientTemplate,
+                TagResolver.resolver(gradientMessage, plugin.animatedGlyphs().tagResolver()));
         } else {
             String hexColor = plugin.getConfig().getString("chat-colors." + colorId + ".hex", "#FFFFFF");
             TextColor baseColor = LegacyColorCodes.color(hexColor);

@@ -102,6 +102,8 @@ Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif genera
 
 Host the ZIP at a publicly reachable HTTPS URL and set `resource-pack.url` so clients receive it. `localhost` refers to each player's own computer, so it only works when the Minecraft client can access the same local web server. Clients must accept/download the server pack to see the animated glyphs and colors. Set `resource-pack.required: true` to disconnect players who reject it. Animated glyphs use a version-specific core text shader override; packs that replace `assets/minecraft/shaders/core/text.fsh` may conflict, and Minecraft updates can require shader adjustments. The generated pack targets format 97.1 (Minecraft 26.3).
 
+The shader reserves colors `#xx01FE` for GIF text palettes and `#FEccii` for GIF glyphs, where `cc` is a generated frame count and `ii` a frame index smaller than that count. Avoid these exact colors in ordinary text while the pack is active.
+
 ## Verification
 
 On November 12, 2026, both plugins passed their Gradle tests and an isolated Paper 26.3 / Java 25 server check using the supplied Vault 1.7.4-custom, PlaceholderAPI 2.12.3, and BetterGUI 10.7 JARs. Server-side checks covered both purchase currencies, failed purchases, PlaceholderAPI, loaded menus, and persistence across a restart. Purchases used a simulated player; player-to-player payments and GUI clicks were not tested in-game.

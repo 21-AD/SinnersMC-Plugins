@@ -5,6 +5,7 @@ import dev.sinnerchat.animation.AnimatedGlyphService;
 import dev.sinnerchat.api.ChatHookManager;
 import dev.sinnerchat.profile.ChatProfileStore;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -30,7 +31,7 @@ class MiniMessageChatFormatterTest {
         AnimatedGlyphService glyphs = mock(AnimatedGlyphService.class);
         Player player = mock(Player.class);
         UUID playerId = UUID.randomUUID();
-        TextColor marker = TextColor.color(0x0000FE);
+        TextColor marker = TextColor.color(0x0001FE);
         YamlConfiguration config = new YamlConfiguration();
         config.set("chat.format", "<message>");
         config.set("chat.default-color", "ember");
@@ -51,6 +52,7 @@ class MiniMessageChatFormatterTest {
 
         verify(glyphs).chatColor("flame");
         assertTrue(hasColor(formatted, marker));
+        assertTrue(hasShadow(formatted, ShadowColor.shadowColor(0xFF000000)));
     }
 
     private boolean hasColor(Component component, TextColor expected) {
@@ -58,5 +60,12 @@ class MiniMessageChatFormatterTest {
             return true;
         }
         return component.children().stream().anyMatch(child -> hasColor(child, expected));
+    }
+
+    private boolean hasShadow(Component component, ShadowColor expected) {
+        if (expected.equals(component.style().shadowColor())) {
+            return true;
+        }
+        return component.children().stream().anyMatch(child -> hasShadow(child, expected));
     }
 }

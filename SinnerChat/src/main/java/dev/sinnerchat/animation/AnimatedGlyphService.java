@@ -3,6 +3,7 @@ package dev.sinnerchat.animation;
 import dev.sinnerchat.SinnerChatPlugin;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
@@ -244,7 +245,7 @@ public final class AnimatedGlyphService {
         if (paletteId < 0 || paletteId > 253) {
             throw new IllegalArgumentException("GIF palette ID must be between 0 and 253.");
         }
-        return (paletteId << 16) | 0xFE;
+        return (paletteId << 16) | 0x01FE;
     }
 
     static int averageColor(BufferedImage image) {
@@ -508,7 +509,10 @@ public final class AnimatedGlyphService {
 
     private void writeShader(Path path, Map<String, List<Integer>> chatColors) throws IOException {
         StringBuilder frameCounts = new StringBuilder();
+        StringBuilder glyphFrameCounts = new StringBuilder();
         StringBuilder colorCases = new StringBuilder();
+        chatColors.values().stream().map(List::size).filter(size -> size > 1).distinct()
+            .forEach(size -> glyphFrameCounts.append("    if (frameCount == ").append(size).append(") return true;\n"));
         int paletteId = 0;
         for (List<Integer> palette : chatColors.values()) {
             frameCounts.append("    if (paletteIndex == ").append(paletteId).append(") return ")
@@ -528,6 +532,7 @@ public final class AnimatedGlyphService {
             }
             String shader = new String(input.readAllBytes(), StandardCharsets.UTF_8)
                 .replace("${FRAME_TIME_TICKS}", Integer.toString(frameTimeTicks))
+                .replace("${ANIMATED_GLYPH_FRAME_COUNTS}", glyphFrameCounts)
                 .replace("${ANIMATED_COLOR_FRAME_COUNTS}", frameCounts)
                 .replace("${ANIMATED_COLOR_CASES}", colorCases);
             Files.createDirectories(path.getParent());
@@ -672,7 +677,7 @@ public final class AnimatedGlyphService {
                     .font(font);
                 if (animated) {
                     int marker = (254 << 16) | (codePoints.size() << 8) | index;
-                    frame = frame.color(TextColor.color(marker));
+                    frame = frame.color(TextColor.color(marker)).shadowColor(ShadowColor.none());
                 } else {
                     frame = frame.color(TextColor.color(0xFFFFFF));
                 }
