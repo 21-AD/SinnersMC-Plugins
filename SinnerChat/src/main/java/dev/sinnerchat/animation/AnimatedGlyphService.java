@@ -72,6 +72,7 @@ public final class AnimatedGlyphService {
 
     public void initialize() throws IOException {
         Files.createDirectories(gifDirectory);
+        installDefaultGif();
         readSettings();
         if (hasGifFiles()) {
             generate();
@@ -165,6 +166,10 @@ public final class AnimatedGlyphService {
         writeFont(assets.resolve("sinnerchat/font/static.json"), staticProviders);
         writeSpacerFont(assets.resolve("sinnerchat/font/spacer.json"));
         writePackMetadata(generatedDirectory.resolve("pack.mcmeta"));
+        Path bundledEmber = gifDirectory.resolve("ember.gif");
+        if (nextGlyphs.containsKey("ember") && isBundledEmber(bundledEmber)) {
+            writeBundledEmberAttribution();
+        }
         writeShader(assets.resolve("minecraft/shaders/core/text.fsh"), chatColors);
         String hash = zipPack();
 
@@ -174,6 +179,35 @@ public final class AnimatedGlyphService {
         plugin.getConfig().set("resource-pack.sha1", hash);
         plugin.saveConfig();
         return new PackResult(nextGlyphs.size(), totalFrames, archivePath, hash);
+    }
+
+    private void installDefaultGif() throws IOException {
+        Path defaultGif = gifDirectory.resolve("ember.gif");
+        if (Files.exists(defaultGif)) {
+            return;
+        }
+        try (InputStream input = plugin.getResource("gifs/ember.gif")) {
+            if (input == null) {
+                throw new IOException("Missing bundled default GIF: gifs/ember.gif");
+            }
+            Files.copy(input, defaultGif);
+        }
+    }
+
+    private boolean isBundledEmber(Path path) throws IOException {
+        try (InputStream bundled = plugin.getResource("gifs/ember.gif")) {
+            return bundled != null && Files.isRegularFile(path)
+                && MessageDigest.isEqual(bundled.readAllBytes(), Files.readAllBytes(path));
+        }
+    }
+
+    private void writeBundledEmberAttribution() throws IOException {
+        try (InputStream attribution = plugin.getResource("gifs/ember-attribution.txt")) {
+            if (attribution == null) {
+                throw new IOException("Missing bundled Ember GIF attribution.");
+            }
+            Files.write(generatedDirectory.resolve("EMBER-ASSET-ATTRIBUTION.txt"), attribution.readAllBytes());
+        }
     }
 
     public String hash() {

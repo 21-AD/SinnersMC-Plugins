@@ -39,6 +39,7 @@ public final class SinnerChatPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        ensureBundledEmberColor();
         profiles = new ChatProfileStore(this);
         profiles.load();
         animatedGlyphs = new AnimatedGlyphService(this);
@@ -78,6 +79,27 @@ public final class SinnerChatPlugin extends JavaPlugin {
         getCommand("chatgradient").setExecutor(gradientCommand);
         getCommand("chatgradient").setTabCompleter(gradientCommand);
         getLogger().info("SinnerChat enabled with local chat transport.");
+    }
+
+    private void ensureBundledEmberColor() {
+        String path = "chat-colors.ember";
+        boolean changed = false;
+        if (getConfig().getConfigurationSection(path) == null) {
+            getConfig().set(path + ".display-name", "&6Ember");
+            getConfig().set(path + ".gif", "ember");
+            getConfig().set(path + ".cost-credits", 0);
+            getConfig().set(path + ".cost-coins", 0);
+            changed = true;
+        }
+
+        String defaultColor = getConfig().getString("chat.default-color", "white");
+        if (defaultColor == null || defaultColor.isBlank() || defaultColor.equalsIgnoreCase("white")) {
+            getConfig().set("chat.default-color", "ember");
+            changed = true;
+        }
+        if (changed) {
+            saveConfig();
+        }
     }
 
     @Override

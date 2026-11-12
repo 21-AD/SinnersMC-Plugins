@@ -1,0 +1,7 @@
+Asset: Color changing gradient rainbow.gif
+Creator: FormalDude
+Source: https://commons.wikimedia.org/wiki/File:Color_changing_gradient_rainbow.gif
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+License URL: https://creativecommons.org/licenses/by-sa/4.0/
+
+The original GIF is included unchanged as ember.gif. SinnerChat generates resized GIF frame textures from it; those derived textures are also licensed under CC BY-SA 4.0.

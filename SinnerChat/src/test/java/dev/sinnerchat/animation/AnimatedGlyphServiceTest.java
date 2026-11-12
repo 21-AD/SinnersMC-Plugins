@@ -19,9 +19,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.logging.Logger;
+import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -55,6 +57,35 @@ class AnimatedGlyphServiceTest {
         assertTrue(shader.contains("case 0: return vec3(1.000000, 0.000000, 0.000000);"));
         assertTrue(shader.contains("case 1: return vec3(0.000000, 0.000000, 1.000000);"));
         assertFalse(shader.contains("${"));
+    }
+
+    @Test
+    void initializeCopiesAndGeneratesTheBundledDefaultGif() throws Exception {
+        SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(tempDirectory.toFile());
+        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("AnimatedGlyphServiceTest"));
+        when(plugin.getResource("pack-assets/text.fsh")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("pack-assets/text.fsh"));
+        when(plugin.getResource("gifs/ember.gif")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("gifs/ember.gif"));
+        when(plugin.getResource("gifs/ember-attribution.txt")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("gifs/ember-attribution.txt"));
+
+        AnimatedGlyphService service = new AnimatedGlyphService(plugin);
+        service.initialize();
+
+        assertTrue(Files.isRegularFile(tempDirectory.resolve("gifs/ember.gif")));
+        assertTrue(service.names().contains("ember"));
+        assertNotNull(service.chatColor("ember"));
+        assertTrue(Files.isRegularFile(service.archivePath()));
+        var glyphIndex = YamlConfiguration.loadConfiguration(tempDirectory.resolve("glyphs.yml").toFile());
+        var colors = glyphIndex.getIntegerList("glyphs.ember.chat-color-frames");
+        assertTrue(colors.size() > 2);
+        assertTrue(colors.stream().distinct().count() > 2);
+        try (ZipFile archive = new ZipFile(service.archivePath().toFile())) {
+            assertNotNull(archive.getEntry("EMBER-ASSET-ATTRIBUTION.txt"));
+        }
     }
 
     private void writeTwoFrameGif(Path path) throws IOException {

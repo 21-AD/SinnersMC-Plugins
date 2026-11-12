@@ -4,9 +4,14 @@ chat:
   format: "<prefix><gray><player></gray><dark_gray>: <reset><message><suffix>"
   default-prefix: ""
   default-suffix: ""
-  default-color: white
+  default-color: ember
 
 chat-colors:
+  ember:
+    display-name: "&6Ember"
+    gif: ember
+    cost-credits: 0
+    cost-coins: 0
   white:
     display-name: White
     hex: "#FFFFFF"
@@ -27,8 +32,8 @@ chat-colors:
     hex: "#FF55FF"
     cost-credits: 75
     cost-coins: 75
-  # For an animated color, use gif: <name> to reference plugins/SinnerChat/gifs/<name>.gif.
-  # The GIF frame's average visible color is animated across the chat text.
+  # Add future animated colors here. Set gif to the matching GIF filename without ".gif".
+  # Frames animate the text using their average visible color.
 
 integrations:
   placeholderapi: true
