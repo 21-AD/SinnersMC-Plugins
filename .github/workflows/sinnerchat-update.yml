@@ -78,13 +78,36 @@ jobs:
             echo "::warning::DISCORD_WEBHOOK_URL is not configured; Discord announcement skipped."
             exit 0
           fi
-          message="**SinnerChat ${VERSION} has been updated!**
-          - Animated rainbow Ember is now the default chat color.
-          - Named GIF chat colors animate across chat text.
-          - Tab completion and legacy/hex config colors are supported.
-          Download: https://github.com/21-AD/SinnersMC-Plugins/blob/main/SinnerChat/Update/SinnerChat.jar
-          After updating, restart the server and update your hosted resource pack."
-          payload="$(jq -n --arg content "$message" '{content: $content}')"
+          download_url='https://github.com/21-AD/SinnersMC-Plugins/blob/main/SinnerChat/Update/SinnerChat.jar'
+          payload="$(jq -n \
+            --arg version "$VERSION" \
+            --arg download "$download_url" \
+            '{
+              embeds: [{
+                title: ("SinnerChat " + $version + " has been updated!"),
+                description: "The latest SinnerChat update is ready.",
+                url: $download,
+                color: 16753920,
+                fields: [
+                  {
+                    name: "Highlights",
+                    value: "Animated rainbow Ember is now the default chat color.\nNamed GIF chat colors animate across chat text.\nTab completion and legacy/hex config colors are supported.",
+                    inline: false
+                  },
+                  {
+                    name: "Download",
+                    value: "[SinnerChat.jar](\($download))",
+                    inline: true
+                  },
+                  {
+                    name: "After updating",
+                    value: "Restart the server and update your hosted resource pack.",
+                    inline: true
+                  }
+                ],
+                footer: {text: "SinnersMC Plugins"}
+              }]
+            }')"
           curl --fail-with-body --silent --show-error \
             -H 'Content-Type: application/json' \
             --data "$payload" \
