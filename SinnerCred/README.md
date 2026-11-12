@@ -31,6 +31,8 @@ The versioned JAR is written to `build/libs/SinnerCred-0.1.0.jar`. Run the tests
 gradle test
 ```
 
+The GitHub Actions SinnerCred workflow builds and publishes `SinnerCred/Update/SinnerCred.jar`, then announces it on Discord using the repository Actions secret `DISCORD_WEBHOOK_URL`. If the secret is missing, the workflow warns and skips the announcement. The workflow can also be run manually from GitHub Actions.
+
 For a combined isolated-server smoke check, see [runtime-check](../runtime-check/README.md). It requires acceptance of the Minecraft EULA and does not install optional integrations.
 
 ## Currencies and credit tokens
