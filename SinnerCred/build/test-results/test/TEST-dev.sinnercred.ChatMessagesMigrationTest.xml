@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.ChatMessagesMigrationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:35.912Z" hostname="SILENTSYSTEM" time="0.039">
+  <properties/>
+  <testcase name="migratesExistingMessagesOnceAndKeepsPreviousTemplatesOnInvalidReload()" classname="dev.sinnercred.ChatMessagesMigrationTest" time="0.039"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,22 +1,21 @@
 # SinnerCred
 
-SinnerCred is a Paper economy plugin with separate **Credits** and **Coins** balances. Credits can be withdrawn as physical tokens; Vault exposes the Credits balance as an economy provider.
+SinnerCred is a Paper economy plugin with separate **Credits** and **Coins** balances. Credits can be withdrawn as physical tokens.
 
 ## Requirements
 
 - Paper 26.3 or compatible.
 - Java 25.
-- Vault is optional. When installed, SinnerCred registers its Credits economy.
+- Vault is optional. When installed, SinnerCred registers Credits and Coins providers.
+- BetterGUI is optional and enables the economy menu.
 - PlaceholderAPI is an optional soft dependency, but SinnerCred currently provides no PlaceholderAPI placeholders.
 
 ## Install
 
-1. Download `Update/SinnerCred.jar` from this repository, or build the plugin (see below).
-2. Put the JAR in the server's `plugins` directory.
+1. Build the plugin (see below), or obtain a built SinnerCred JAR.
+2. Put the JAR in the server's `plugins` directory. Add Vault for economy integration, BetterGUI for the menu, and SinnerChat if you want to use its colors.
 3. Start or restart the Paper server.
-4. Configure `plugins/SinnerCred/config.yml` if needed.
-
-The GitHub Actions workflow builds the plugin and updates `Update/SinnerCred.jar` on eligible pushes to `main`.
+4. Configure `config.yml`, `ChatMessages.yml`, and `Commands.yml` in `plugins/SinnerCred`. Reload messages with `/sinnercred reload`; restart after changing commands.
 
 ## Build
 
@@ -32,7 +31,7 @@ The versioned JAR is written to `build/libs/SinnerCred-0.1.0.jar`. Run the tests
 gradle test
 ```
 
-On Windows, `.\run-paper.ps1` builds nothing itself; first run `gradle build`. The script copies the built JAR into `run/plugins`, downloads Paper if needed, and starts a local test server. It writes `eula=true` when `run/eula.txt` does not exist, so only use it if you have read and accepted the Minecraft EULA.
+For a combined isolated-server smoke check, see [runtime-check](../runtime-check/README.md). It requires acceptance of the Minecraft EULA and does not install optional integrations.
 
 ## Currencies and credit tokens
 
@@ -46,12 +45,15 @@ On Windows, `.\run-paper.ps1` builds nothing itself; first run `gradle build`. T
 ## Commands
 
 The registered root commands are `/sinnercred` (aliases `/money`, `/cred`, `/balance`) and `/credits` (alias `/credit`). Subcommand aliases are shown below.
+These are defaults; roots, aliases, and subcommand labels can be changed in `Commands.yml`.
 
 ### Player commands
 
 | Command | Description |
 | --- | --- |
 | `/sinnercred balance` (`bal`, `check`) or `/credits balance` | Show your Credits and Coins balances. Player-only. |
+| `/sinnercred pay <coins\|credits> <online-player> <amount>` | Transfer the selected currency to another online player. |
+| `/sinnercred gui` | Open the BetterGUI menu, if installed. |
 | `/sinnercred withdraw <amount>` or `/credits withdraw <amount>` (`take-item`) | Withdraw Credits as a token. Player-only. |
 | `/sinnercred inspect [<token>]` or `/credits inspect [<token>]` | Inspect the held token when no token is supplied, or inspect a token record by ID. |
 | `/sinnercred lookup <token>` or `/credits lookup <token>` (`info`) | Show the token's tracking history. Requires `sinnercred.lookup`. |
@@ -73,11 +75,11 @@ All commands in this section require `sinnercred.admin`.
 | `/sinnercred takecoins <online-player> <amount>` (`removecoins`) | Take Coins. |
 | `/sinnercred coins add <online-player> <amount>` | Add Coins using the grouped syntax. `set` and `take` are also available. |
 | `/sinnercred restore <token>` or `/credits restore <token>` | Restore an active token to your inventory. Player-only; inventory overflow drops nearby. |
-| `/sinnercred reload` | Reload `config.yml`. |
+| `/sinnercred reload` | Reload `config.yml` and `ChatMessages.yml`. |
 
-Credit administration can target an offline player if the server knows their name. Coin administration requires the target to be online. Amounts must be valid, finite values with no more fractional digits than configured; balance changes must be positive except that a balance can be set to zero.
+Credit administration can target an offline player if the server knows their name. Coin administration requires the target to be online. Payments must be positive, finite, and have no more fractional digits than configured. Other balance changes must be finite and positive except that a balance can be set to zero.
 
-There is currently no player-to-player payment command. Payment-related message entries in the default configuration do not enable payments.
+Payments require both players to be online and do not use Vault. A payment is rejected if the balances cannot be saved together.
 
 ## Permissions
 
@@ -96,19 +98,49 @@ The default configuration is copied to `plugins/SinnerCred/config.yml`.
 | `currency.singular` / `currency.plural` | `Credit` / `Credits` | Credit names in messages. |
 | `currency.coins-singular` / `currency.coins-plural` | `Coin` / `Coins` | Coin names in messages. |
 | `currency.symbol` | `$` | Present in config; it currently does not affect the displayed balance. |
-| `currency.decimals` | `2` | Maximum decimal places accepted for amounts. |
+| `currency.decimals` | `2` | Display precision and maximum decimal places accepted for payments. |
 | `currency.starting-balance` | `0.00` | Present in config, but new accounts currently start at zero regardless of this value. |
 | `credit-item.material` | `PAPER` | Material used for credit tokens. |
 | `credit-item.custom-name` | `&6&lCredit Token` | Display name for credit tokens; legacy `&` color codes are supported. |
 | `credit-item.lore` | Owner, amount, status, token lines | Lore template. Available placeholders: `{owner}`, `{amount}`, `{status}`, `{token}`. |
-| `commands.label` / `commands.aliases` | `sinnercred` / `money`, `cred` | These config entries do not register or change commands. The registered command names and aliases are defined in `plugin.yml`; changing them requires rebuilding and restarting. |
-| `messages.*` | See `config.yml` | Configurable message strings and prefix. Some command responses are hardcoded, so not every entry changes every response. |
 
-`/sinnercred reload` reloads the configuration only. It does not reload balances or token records, and command names take effect only after restart.
+### ChatMessages.yml
+
+Every SinnerCred chat response has a template in `ChatMessages.yml`. The file also contains the prefix and dialog text. Use `format: legacy` for `&` codes and `&#RRGGBB` hex colors, or `format: sinnerchat` for SinnerChat-style MiniMessage, such as `<#ff8800>text</#ff8800>` and `<gradient:#ff0000:#0000ff>text</gradient>`. When switching formats, update the prefix and templates to the chosen syntax.
+
+With SinnerChat installed, MiniMessage templates can also use its configured palette: `<sinnercolor:gold>text</sinnercolor>`. Both solid colors and configured gradients are supported. Missing or invalid colors are logged and left unresolved. Placeholders such as `{player}`, `{amount}`, and `{balance}` are shown in the default templates; their values are inserted as plain text.
+
+For example, after switching the remaining templates to MiniMessage syntax:
+
+```yaml
+format: sinnerchat
+prefix: "<gray>[<gold>SinnerCred</gold>]</gray> "
+balance: "<sinnercolor:gold>{credits-name}: {credits}</sinnercolor> <#55ffff>{coins-name}: {coins}</#55ffff>"
+```
+
+On first creation, compatible old `messages.*` values from `config.yml` are copied into `ChatMessages.yml`. Later edits belong in the new file.
+
+### Commands.yml
+
+Set `main.label` or `credits.label` and their `aliases` to change root commands. To hide the old root, set a different label and `hide-original: true`; this removes the original root and its SinnerCred namespaced fallback. Other plugins can still register a command with the same name. The new label retains its own namespaced fallback, for example `/sinnercred:wallet`.
+
+For example, this registers `/wallet` and `/cash` instead of SinnerCred's `/sinnercred` root:
+
+```yaml
+main:
+  enabled: true
+  label: wallet
+  aliases: [cash]
+  hide-original: true
+```
+
+The `subcommands`, `credits-subcommands`, and `coins-subcommands` lists configure the accepted labels for each action. An empty list disables that subcommand route. Update the usage templates in `ChatMessages.yml` when renaming subcommands. Restart the server after changing `Commands.yml`; `/sinnercred reload` does not re-register commands or reload balances.
 
 ## Integrations
 
-- **Vault:** When Vault is enabled, SinnerCred registers an economy provider named `SinnerCred`. Vault balance, deposit, and withdrawal operations use **Credits**, not Coins. Bank operations are not supported; world-specific calls use the same balance as normal calls.
+- **Vault:** SinnerCred registers `SinnerCred` (Credits, high priority) and `SinnerCred-Coins` (Coins, low priority). Standard Vault consumers normally use the high-priority Credits provider; SinnerChat explicitly discovers either provider by name. Other higher-priority providers may still take precedence. Bank operations are not supported; world-specific calls use the same balance as normal calls.
+- **BetterGUI:** `/sinnercred gui` opens the generated `plugins/BetterGUI/menu/sinnercred.yml`. Buttons cover balance, payments, token actions, and admin commands; actions needing input use Paper dialogs. Normal permissions still apply. The generated menu can be edited; SinnerCred updates its marked command lines after root or GUI label changes without replacing other menu content. Unmarked existing menus are never overwritten.
+- **SinnerChat:** Its named colors and gradients can be used in MiniMessage templates as described above.
 - **PlaceholderAPI:** The plugin declares PlaceholderAPI as a soft dependency, but it does not currently implement user-facing placeholders.
 
 ## Data and backups
@@ -118,5 +150,11 @@ SinnerCred stores data in its plugin folder:
 - `plugins/SinnerCred/balances.yml` — separate `coins` and `credits` balances keyed by player UUID.
 - `plugins/SinnerCred/credit-items.yml` — token records, including owner, amount, status, redemption details, and tracking history.
 - `plugins/SinnerCred/config.yml` — plugin configuration.
+- `plugins/SinnerCred/ChatMessages.yml` — message and dialog templates.
+- `plugins/SinnerCred/Commands.yml` — root and subcommand labels.
 
 Back up these YAML files regularly, especially `balances.yml` and `credit-items.yml`, which together represent the economy and its physical credit tokens.
+
+## Verification
+
+On November 12, 2026, both plugins passed their Gradle tests and an isolated Paper 26.3 / Java 25 server check using the supplied Vault 1.7.4-custom, PlaceholderAPI 2.12.3, and BetterGUI 10.7 JARs. Server-side checks covered both Vault currencies, SinnerChat purchases, customized commands and colors, loaded menus, and persistence across a restart. Purchases used a simulated player; player-to-player payments and GUI clicks were not tested in-game.

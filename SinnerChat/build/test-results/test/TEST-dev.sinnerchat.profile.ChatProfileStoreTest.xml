@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnerchat.profile.ChatProfileStoreTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:32.592Z" hostname="SILENTSYSTEM" time="0.084">
+  <properties/>
+  <testcase name="purchasedColorSurvivesReload()" classname="dev.sinnerchat.profile.ChatProfileStoreTest" time="0.038"/>
+  <testcase name="loadsPreviouslySavedYamlSets()" classname="dev.sinnerchat.profile.ChatProfileStoreTest" time="0.02"/>
+  <testcase name="failedSaveDoesNotKeepUnlockInMemory()" classname="dev.sinnerchat.profile.ChatProfileStoreTest" time="0.015"/>
+  <testcase name="malformedProfilesAreNotOverwritten()" classname="dev.sinnerchat.profile.ChatProfileStoreTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[nov 12, 2026 6:51:32 P.M. dev.sinnerchat.profile.ChatProfileStore save
+SEVERE: Unable to save chat profiles: C:\Users\jeffr\AppData\Local\Temp\junit-13631270978055208754\profiles-4450400309316564304.tmp -> C:\Users\jeffr\AppData\Local\Temp\junit-13631270978055208754\profiles.yml
+nov 12, 2026 6:51:32 P.M. dev.sinnerchat.profile.ChatProfileStore load
+SEVERE: Unable to load chat profiles; saving is disabled: while parsing a flow sequence
+ in 'reader', line 1, column 11:
+    profiles: [unterminated
+              ^
+expected ',' or ']', but got <stream end>
+ in 'reader', line 2, column 1:
+    
+    ^
+
+nov 12, 2026 6:51:32 P.M. dev.sinnerchat.profile.ChatProfileStore save
+SEVERE: Cannot save chat profiles after a load failure.
+nov 12, 2026 6:51:32 P.M. dev.sinnerchat.profile.ChatProfileStore save
+SEVERE: Cannot save chat profiles after a load failure.
+]]></system-err>
+</testsuite>

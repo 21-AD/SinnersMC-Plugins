@@ -2,9 +2,12 @@ package dev.sinnerchat.integration;
 
 import dev.sinnerchat.SinnerChatPlugin;
 import dev.sinnerchat.api.SinnerChatHook;
+import dev.sinnerchat.chat.ColorPrice;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +46,14 @@ public final class BetterGuiHook implements SinnerChatHook {
         if (!Files.isRegularFile(menuPath)) {
             refreshMenu();
         }
-        return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "openmenu " + MENU_FILE + " " + player.getName());
+        Plugin betterGui = Bukkit.getPluginManager().getPlugin("BetterGUI");
+        if (betterGui == null) {
+            return false;
+        }
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(
+            betterGui.getDataFolder().toPath().resolve("config.yml").toFile());
+        String name = config.getBoolean("trim-menu-file-extension", false) ? "sinnerchat-chatcolor" : MENU_FILE;
+        return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "openmenu " + name + " " + player.getName());
     }
 
     public void refreshMenu() {
@@ -65,7 +75,7 @@ public final class BetterGuiHook implements SinnerChatHook {
         plugin = null;
     }
 
-    private String buildMenu() {
+    String buildMenu() {
         ConfigurationSection colors = plugin.getConfig().getConfigurationSection("chat-colors");
         List<String> lines = new ArrayList<>();
         lines.add("menu-settings:");
@@ -83,6 +93,7 @@ public final class BetterGuiHook implements SinnerChatHook {
                     plugin.getLogger().warning("Skipping invalid color ID in BetterGUI menu: " + id);
                     continue;
                 }
+                boolean hasCoinPrice = plugin.getConfig().isSet("chat-colors." + id + ".cost-coins");
                 if (buttonIndex >= 26) {
                     plugin.getLogger().warning("BetterGUI chat-color menu supports 26 configured colors plus a close button; remaining colors are omitted from the GUI.");
                     break;
@@ -101,7 +112,7 @@ public final class BetterGuiHook implements SinnerChatHook {
                 if (!gradientStops.isEmpty()) {
                     hex = gradientStops.getFirst();
                 }
-                double cost = plugin.getConfig().getDouble("chat-colors." + id + ".cost-credits", 0.0D);
+                var price = ColorPrice.parse(plugin.getConfig().get("chat-colors." + id + ".cost-credits"), true);
 
                 lines.add("select-" + id + ":");
                 lines.add("  NAME: '" + yamlQuote("&#" + stripHash(hex) + displayName) + "'");
@@ -118,12 +129,24 @@ public final class BetterGuiHook implements SinnerChatHook {
                 lines.add("buy-" + id + ":");
                 lines.add("  NAME: '&6Unlock " + yamlQuote(displayName) + "'");
                 lines.add("  LORE:");
-                lines.add("    - '&7Price: &f" + plugin.formatCredits(cost) + " Credits'");
-                lines.add("    - '&eClick to purchase'");
-                lines.add("  ID: " + (cost <= 0.0D ? "lime_dye" : "gold_nugget"));
+                lines.add("    - '&7Price: &f" + (price.isPresent() ? plugin.formatCredits(price.getAsDouble()) + " Credits" : "Unavailable") + "'");
+                if (hasCoinPrice) {
+                    var coinCost = ColorPrice.parse(plugin.getConfig().get("chat-colors." + id + ".cost-coins"), false);
+                    lines.add("    - '&7Or: &f" + (coinCost.isPresent() ? plugin.formatCredits(coinCost.getAsDouble()) + " Coins" : "Unavailable") + "'");
+                    lines.add("    - '&eLeft-click for Credits; right-click for Coins'");
+                } else {
+                    lines.add("    - '&eClick to purchase'");
+                }
+                lines.add("  ID: " + (price.isPresent() && price.getAsDouble() <= 0.0D ? "lime_dye" : "gold_nugget"));
                 lines.add("  POSITION-X: " + buyX);
                 lines.add("  POSITION-Y: " + buyY);
-                lines.add("  COMMAND: 'chatcolor buy " + id + "'");
+                if (hasCoinPrice) {
+                    lines.add("  COMMAND:");
+                    lines.add("    LEFT: 'chatcolor buy " + id + " credits'");
+                    lines.add("    RIGHT: 'chatcolor buy " + id + " coins'");
+                } else {
+                    lines.add("  COMMAND: 'chatcolor buy " + id + "'");
+                }
                 lines.add("  CLOSE-ON-CLICK: true");
                 lines.add("");
                 buttonIndex++;

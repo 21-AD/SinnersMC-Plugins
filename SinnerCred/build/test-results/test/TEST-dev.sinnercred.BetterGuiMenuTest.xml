@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.BetterGuiMenuTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:35.903Z" hostname="SILENTSYSTEM" time="0.009">
+  <properties/>
+  <testcase name="menuContainsAllActionsAndUsesConfiguredCommandWithoutSlotCollisions()" classname="dev.sinnercred.BetterGuiMenuTest" time="0.008"/>
+  <testcase name="commandChangesKeepCustomizedMenuContent()" classname="dev.sinnercred.BetterGuiMenuTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

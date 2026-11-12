@@ -16,6 +16,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.ItemFrame;
@@ -49,7 +50,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 public final class SinnerCredPlugin extends JavaPlugin implements Listener {
@@ -67,10 +67,22 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     private final Map<String, CreditTokenRecord> creditRecords = new HashMap<>();
     private File creditRecordFile;
     private File balanceFile;
+    private ChatMessages messages;
+    private CommandRegistry commands;
+    private BetterGuiHook betterGuiHook;
+    private final SinnerChatColors chatColors = new SinnerChatColors(this);
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        messages = new ChatMessages(this);
+        try {
+            messages.reload();
+        } catch (IOException | InvalidConfigurationException exception) {
+            getLogger().severe("Unable to load ChatMessages.yml: " + exception.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         balanceFile = new File(getDataFolder(), "balances.yml");
         loadBalances();
         creditRecordFile = new File(getDataFolder(), "credit-items.yml");
@@ -80,16 +92,30 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         }
         loadCreditRecords();
 
-        SinnerCredCommand commandExecutor = new SinnerCredCommand(this);
-        Objects.requireNonNull(getCommand("sinnercred"), "sinnercred command missing from plugin.yml").setExecutor(commandExecutor);
-        Objects.requireNonNull(getCommand("credits"), "credits command missing from plugin.yml").setExecutor(commandExecutor);
+        commands = new CommandRegistry(this);
+        try {
+            commands.register();
+        } catch (IOException | InvalidConfigurationException exception) {
+            getLogger().severe("Unable to load Commands.yml: " + exception.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        hookManager.register(chatColors);
+
+        if (getServer().getPluginManager().isPluginEnabled("BetterGUI")) {
+            betterGuiHook = new BetterGuiHook(this, commands);
+            hookManager.register(betterGuiHook);
+        }
 
         if (getServer().getPluginManager().isPluginEnabled("Vault")) {
             VaultEconomyHook vaultEconomyHook = new VaultEconomyHook(this);
             hookManager.register(vaultEconomyHook);
             getServer().getServicesManager().register(Economy.class, vaultEconomyHook, this, ServicePriority.High);
+            VaultEconomyHook coinsHook = new VaultEconomyHook(this, true);
+            hookManager.register(coinsHook);
+            getServer().getServicesManager().register(Economy.class, coinsHook, this, ServicePriority.Low);
             getLogger().info("Vault economy integration registered.");
         }
 
@@ -104,14 +130,29 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
-        saveBalances();
-        saveCreditRecords();
+        if (balanceFile != null) {
+            saveBalances();
+        }
+        if (creditRecordFile != null) {
+            saveCreditRecords();
+        }
         hookManager.unregisterAll();
+        if (commands != null) {
+            commands.unregister();
+        }
         getServer().getServicesManager().unregisterAll(this);
     }
 
     public double getCoinBalance(UUID playerId) {
         return coinBalances.getOrDefault(playerId, 0.0D);
+    }
+
+    ChatMessages messages() {
+        return messages;
+    }
+
+    SinnerChatColors chatColors() {
+        return chatColors;
     }
 
     public double getCreditBalance(UUID playerId) {
@@ -163,6 +204,50 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         } catch (IOException exception) {
             getLogger().warning("Failed to save balances: " + exception.getMessage());
         }
+    }
+
+    private boolean transfer(UUID sender, UUID recipient, boolean coins, double amount) {
+        Map<UUID, Double> balances = coins ? coinBalances : creditBalances;
+        double[] updated;
+        try {
+            updated = Payment.balances(balances.getOrDefault(sender, 0.0D),
+                balances.getOrDefault(recipient, 0.0D), amount);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        Map<UUID, Double> nextCoins = new HashMap<>(coinBalances);
+        Map<UUID, Double> nextCredits = new HashMap<>(creditBalances);
+        Map<UUID, Double> next = coins ? nextCoins : nextCredits;
+        next.put(sender, updated[0]);
+        next.put(recipient, updated[1]);
+        if (!saveTransaction(nextCoins, nextCredits)) {
+            return false;
+        }
+        balances.put(sender, updated[0]);
+        balances.put(recipient, updated[1]);
+        return true;
+    }
+
+    private boolean saveTransaction(Map<UUID, Double> nextCoins, Map<UUID, Double> nextCredits) {
+        return new BalanceTransactionStore(balanceFile.toPath(), getLogger()).save(nextCoins, nextCredits);
+    }
+
+    private boolean adjustEconomyBalance(UUID playerId, double amount, boolean withdrawal, boolean coins) {
+        Map<UUID, Double> balances = coins ? coinBalances : creditBalances;
+        double updated;
+        try {
+            updated = Payment.adjust(balances.getOrDefault(playerId, 0.0D), amount, withdrawal);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        Map<UUID, Double> nextCoins = new HashMap<>(coinBalances);
+        Map<UUID, Double> nextCredits = new HashMap<>(creditBalances);
+        (coins ? nextCoins : nextCredits).put(playerId, updated);
+        if (!saveTransaction(nextCoins, nextCredits)) {
+            return false;
+        }
+        balances.put(playerId, updated);
+        return true;
     }
 
     public boolean depositCoins(UUID playerId, double amount) {
@@ -320,7 +405,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         meta.setLore(List.of(ChatColor.GRAY + "Status: REDEEMED", ChatColor.GRAY + "Redeemed by: " + player.getName()));
         item.setItemMeta(meta);
 
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&aRedeemed &6" + formatAmount(record.amount()) + " &acredits."));
+        messages.send(player, "redeemed", "amount", formatAmount(record.amount()));
     }
 
     public void loadCreditRecords() {
@@ -667,14 +752,20 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
     public static final class VaultEconomyHook implements Hook, Economy {
         private final SinnerCredPlugin plugin;
+        private final boolean coins;
 
         public VaultEconomyHook(SinnerCredPlugin plugin) {
+            this(plugin, false);
+        }
+
+        public VaultEconomyHook(SinnerCredPlugin plugin, boolean coins) {
             this.plugin = plugin;
+            this.coins = coins;
         }
 
         @Override
         public String name() {
-            return "vault-economy";
+            return coins ? "vault-coins-economy" : "vault-economy";
         }
 
         @Override
@@ -692,7 +783,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         @Override
         public String getName() {
-            return "SinnerCred";
+            return coins ? "SinnerCred-Coins" : "SinnerCred";
         }
 
         @Override
@@ -717,12 +808,13 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         @Override
         public String currencyNamePlural() {
-            return plugin.getConfig().getString("currency.plural", "Credits");
+            return coins ? plugin.getConfig().getString("currency.coins-plural", "Coins")
+                : plugin.getConfig().getString("currency.plural", "Credits");
         }
 
         @Override
         public String currencyNameSingular() {
-            return plugin.getConfig().getString("currency.singular", "Credit");
+            return coins ? plugin.coinName() : plugin.currencyName();
         }
 
         @Override
@@ -748,12 +840,13 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         @Override
         public double getBalance(String playerName) {
             OfflinePlayer player = Bukkit.getOfflinePlayer(playerName);
-            return plugin.getCreditBalance(player.getUniqueId());
+            return getBalance(player);
         }
 
         @Override
         public double getBalance(OfflinePlayer player) {
-            return player == null ? 0.0D : plugin.getCreditBalance(player.getUniqueId());
+            return player == null ? 0.0D : coins
+                ? plugin.getCoinBalance(player.getUniqueId()) : plugin.getCreditBalance(player.getUniqueId());
         }
 
         @Override
@@ -788,22 +881,25 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         @Override
         public EconomyResponse withdrawPlayer(String playerName, double amount) {
-            OfflinePlayer player = Bukkit.getOfflinePlayer(playerName);
-            if (amount < 0) {
-                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Amount must be positive.");
-            }
-            if (!plugin.withdrawCredits(player.getUniqueId(), amount)) {
-                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds.");
-            }
-            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, "");
+            return withdrawPlayer(Bukkit.getOfflinePlayer(playerName), amount);
         }
 
         @Override
         public EconomyResponse withdrawPlayer(OfflinePlayer player, double amount) {
             if (player == null) {
-                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Player not found.");
+                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-player-not-found"));
             }
-            return withdrawPlayer(player.getName(), amount);
+            if (!Double.isFinite(amount) || amount <= 0) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-invalid-amount"));
+            }
+            if (getBalance(player) < amount) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-insufficient"));
+            }
+            boolean success = plugin.adjustEconomyBalance(player.getUniqueId(), amount, true, coins);
+            if (!success) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-transaction-failed"));
+            }
+            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, "");
         }
 
         @Override
@@ -818,20 +914,25 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         @Override
         public EconomyResponse depositPlayer(String playerName, double amount) {
-            OfflinePlayer player = Bukkit.getOfflinePlayer(playerName);
-            if (amount < 0) {
-                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Amount must be positive.");
-            }
-            plugin.depositCredits(player.getUniqueId(), amount);
-            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, "");
+            return depositPlayer(Bukkit.getOfflinePlayer(playerName), amount);
         }
 
         @Override
         public EconomyResponse depositPlayer(OfflinePlayer player, double amount) {
             if (player == null) {
-                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Player not found.");
+                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-player-not-found"));
             }
-            return depositPlayer(player.getName(), amount);
+            if (!Double.isFinite(amount) || amount < 0) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-invalid-amount"));
+            }
+            if (amount == 0) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.SUCCESS, "");
+            }
+            boolean success = plugin.adjustEconomyBalance(player.getUniqueId(), amount, false, coins);
+            if (!success) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, plugin.messages.vaultText("vault-transaction-failed"));
+            }
+            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, "");
         }
 
         @Override
@@ -846,57 +947,62 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         @Override
         public EconomyResponse createBank(String name, String player) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse createBank(String name, OfflinePlayer player) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse deleteBank(String name) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse bankBalance(String name) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse bankHas(String name, double amount) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse bankWithdraw(String name, double amount) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse bankDeposit(String name, double amount) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse isBankOwner(String name, String playerName) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse isBankOwner(String name, OfflinePlayer player) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse isBankMember(String name, String playerName) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
         }
 
         @Override
         public EconomyResponse isBankMember(String name, OfflinePlayer player) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED, "Banking is not supported.");
+            return bankingUnsupported();
+        }
+
+        private EconomyResponse bankingUnsupported() {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.NOT_IMPLEMENTED,
+                plugin.messages.vaultText("vault-banking-not-supported"));
         }
 
         @Override
@@ -943,14 +1049,20 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
     public static final class SinnerCredCommand implements CommandExecutor {
         private final SinnerCredPlugin plugin;
+        private final boolean creditsRoot;
 
-        public SinnerCredCommand(SinnerCredPlugin plugin) {
+        public SinnerCredCommand(SinnerCredPlugin plugin, boolean creditsRoot) {
             this.plugin = plugin;
+            this.creditsRoot = creditsRoot;
         }
 
         @Override
         public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-            if (command.getName().equalsIgnoreCase("credits")) {
+            if (!sender.hasPermission("sinnercred.use")) {
+                plugin.messages.send(sender, "no-permission");
+                return true;
+            }
+            if (creditsRoot) {
                 String[] normalizedArgs = new String[args.length + 1];
                 normalizedArgs[0] = "credits";
                 System.arraycopy(args, 0, normalizedArgs, 1, args.length);
@@ -962,20 +1074,28 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                 return true;
             }
 
-            switch (args[0].toLowerCase()) {
-                case "balance", "bal", "check" -> showBalance(sender);
+            String action = plugin.commands.mainAction(args[0]);
+            if (action == null) {
+                sendUsage(sender);
+                return true;
+            }
+            args = args.clone();
+            args[0] = action;
+            switch (action) {
+                case "balance" -> showBalance(sender);
+                case "pay" -> handlePayment(sender, args);
+                case "gui" -> handleGui(sender, args);
                 case "coins" -> handleCoins(sender, args);
                 case "credits" -> handleCredits(sender, args);
-                case "credit" -> handleCredits(sender, args);
-                case "addcoins", "givecoins" -> handleCoinMutation(sender, args, "add");
+                case "addcoins" -> handleCoinMutation(sender, args, "add");
                 case "setcoins" -> handleCoinMutation(sender, args, "set");
-                case "takecoins", "removecoins" -> handleCoinMutation(sender, args, "take");
-                case "addcredits", "givecredits" -> handleCreditMutation(sender, args, "add");
+                case "takecoins" -> handleCoinMutation(sender, args, "take");
+                case "addcredits" -> handleCreditMutation(sender, args, "add");
                 case "setcredits" -> handleCreditMutation(sender, args, "set");
-                case "takecredits", "removecredits" -> handleCreditMutation(sender, args, "take");
+                case "takecredits" -> handleCreditMutation(sender, args, "take");
                 case "withdraw" -> handleWithdraw(sender, args);
                 case "inspect" -> handleInspect(sender, args);
-                case "lookup", "info" -> handleLookup(sender, args);
+                case "lookup" -> handleLookup(sender, args);
                 case "restore" -> handleRestore(sender, args);
                 case "reload" -> handleReload(sender);
                 default -> sendUsage(sender);
@@ -983,117 +1103,207 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             return true;
         }
 
-        private void showBalance(CommandSender sender) {
+        private void handleGui(CommandSender sender, String[] args) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage(ChatColor.RED + "This command can only be used by a player.");
+                plugin.messages.send(sender, "player-only");
                 return;
             }
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8[&6SinnerCred&8]&r " + plugin.coinName() + ": " + plugin.formatAmount(plugin.getCoinBalance(player.getUniqueId())) + " | " + plugin.currencyName() + ": " + plugin.formatAmount(plugin.getCreditBalance(player.getUniqueId()))));
+            if (args.length == 1) {
+                if (plugin.betterGuiHook == null || !plugin.betterGuiHook.open(player)) {
+                    plugin.messages.send(sender, "gui-unavailable");
+                }
+                return;
+            }
+            if (args.length != 2 || plugin.betterGuiHook == null) {
+                plugin.messages.send(sender, "gui-unavailable");
+                return;
+            }
+            plugin.betterGuiHook.action(player, args[1].toLowerCase(java.util.Locale.ROOT));
+        }
+
+        private void handlePayment(CommandSender sender, String[] args) {
+            if (!(sender instanceof Player player)) {
+                plugin.messages.send(sender, "player-only");
+                return;
+            }
+            if (args.length != 4 || !(args[1].equalsIgnoreCase("coins") || args[1].equalsIgnoreCase("credits"))) {
+                plugin.messages.send(sender, "usage-pay", "command", plugin.commands.mainLabel());
+                return;
+            }
+            Player target = Bukkit.getPlayerExact(args[2]);
+            if (target == null) {
+                plugin.messages.send(sender, "player-not-found", "player", args[2]);
+                return;
+            }
+            if (target.getUniqueId().equals(player.getUniqueId())) {
+                plugin.messages.send(sender, "cannot-pay-self");
+                return;
+            }
+            double amount;
+            try {
+                amount = Payment.parseAmount(args[3], plugin.getConfig().getInt("currency.decimals", 2));
+            } catch (IllegalArgumentException exception) {
+                plugin.messages.send(sender, "invalid-amount", "decimals",
+                    Integer.toString(plugin.getConfig().getInt("currency.decimals", 2)));
+                return;
+            }
+            boolean coins = args[1].equalsIgnoreCase("coins");
+            double balance = coins ? plugin.getCoinBalance(player.getUniqueId()) : plugin.getCreditBalance(player.getUniqueId());
+            if (balance < amount) {
+                plugin.messages.send(sender, "insufficient-funds", "currency", coins ? plugin.coinName() : plugin.currencyName());
+                return;
+            }
+            if (!plugin.transfer(player.getUniqueId(), target.getUniqueId(), coins, amount)) {
+                plugin.messages.send(sender, "transaction-failed");
+                return;
+            }
+            String formatted = plugin.formatAmount(amount) + " " + (coins ? plugin.coinName() : plugin.currencyName());
+            double senderBalance = coins ? plugin.getCoinBalance(player.getUniqueId()) : plugin.getCreditBalance(player.getUniqueId());
+            double targetBalance = coins ? plugin.getCoinBalance(target.getUniqueId()) : plugin.getCreditBalance(target.getUniqueId());
+            plugin.messages.send(sender, "payment-sent", "player", target.getName(), "amount", formatted, "balance", plugin.formatAmount(senderBalance));
+            plugin.messages.send(target, "payment-received", "player", player.getName(), "amount", formatted, "balance", plugin.formatAmount(targetBalance));
+        }
+
+        private void showBalance(CommandSender sender) {
+            if (!(sender instanceof Player player)) {
+                plugin.messages.send(sender, "player-only");
+                return;
+            }
+            plugin.messages.send(sender, "balance", "coins-name", plugin.coinName(),
+                "coins", plugin.formatAmount(plugin.getCoinBalance(player.getUniqueId())),
+                "credits-name", plugin.currencyName(), "credits", plugin.formatAmount(plugin.getCreditBalance(player.getUniqueId())));
         }
 
         private void handleCoins(CommandSender sender, String[] args) {
             if (args.length < 2) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred coins <add|set|take> <player> <amount>");
+                plugin.messages.send(sender, "usage-coins", "command", plugin.commands.mainLabel());
                 return;
             }
             if (!sender.hasPermission("sinnercred.admin")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to do that.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
-            handleCoinMutation(sender, args, args[1]);
+            String action = plugin.commands.coinAction(args[1]);
+            if (action == null) {
+                plugin.messages.send(sender, "unknown-action", "action", args[1]);
+                return;
+            }
+            handleCoinMutation(sender, args, action);
         }
 
         private void handleCredits(CommandSender sender, String[] args) {
-            if (args.length == 1 || args[1].equalsIgnoreCase("balance")) {
+            if (args.length == 1) {
                 showBalance(sender);
                 return;
             }
-            if (args.length >= 2 && (args[1].equalsIgnoreCase("withdraw") || args[1].equalsIgnoreCase("take-item"))) {
+            String action = plugin.commands.creditAction(args[1]);
+            if (action == null) {
+                plugin.messages.send(sender, "usage-credits", "command", plugin.commands.creditLabel());
+                return;
+            }
+            args = args.clone();
+            args[1] = action;
+            if (action.equals("balance")) {
+                showBalance(sender);
+                return;
+            }
+            if (action.equals("withdraw")) {
                 handleWithdraw(sender, args);
                 return;
             }
-            if (args.length >= 2 && args[1].equalsIgnoreCase("inspect")) {
+            if (action.equals("inspect")) {
                 handleInspect(sender, args);
                 return;
             }
-            if (args.length >= 2 && (args[1].equalsIgnoreCase("lookup") || args[1].equalsIgnoreCase("info"))) {
+            if (action.equals("lookup")) {
                 handleLookup(sender, args);
                 return;
             }
-            if (args.length >= 2 && args[1].equalsIgnoreCase("restore")) {
+            if (action.equals("restore")) {
                 handleRestore(sender, args);
                 return;
             }
-            if (args.length >= 2 && (args[1].equalsIgnoreCase("add") || args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("set") || args[1].equalsIgnoreCase("take"))) {
-                handleCreditMutation(sender, args, args[1]);
+            if (action.equals("add") || action.equals("set") || action.equals("take")) {
+                handleCreditMutation(sender, args, action);
                 return;
             }
-            sender.sendMessage(ChatColor.RED + "Usage: /credits <balance|withdraw|inspect|restore|add|set|take> ...");
+            plugin.messages.send(sender, "usage-credits", "command", plugin.commands.creditLabel());
         }
 
         private void handleCoinMutation(CommandSender sender, String[] args, String mode) {
             if (!sender.hasPermission("sinnercred.admin")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to do that.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
             int playerIndex = args[0].equalsIgnoreCase("coins") ? 2 : 1;
             int amountIndex = playerIndex + 1;
             if (args.length <= amountIndex) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred coins <add|set|take> <player> <amount>");
+                plugin.messages.send(sender, "usage-coins", "command", plugin.commands.mainLabel());
                 return;
             }
             Player target = Bukkit.getPlayerExact(args[playerIndex]);
             if (target == null) {
-                sender.sendMessage(ChatColor.RED + "Player not found: " + args[playerIndex]);
+                plugin.messages.send(sender, "player-not-found", "player", args[playerIndex]);
                 return;
             }
             try {
                 double amount = Double.parseDouble(args[amountIndex]);
                 if (!Double.isFinite(amount) || amount < 0.0D) {
-                    sender.sendMessage(ChatColor.RED + "Please enter a finite, non-negative amount.");
+                    plugin.messages.send(sender, "invalid-nonnegative");
                     return;
                 }
                 switch (mode.toLowerCase()) {
-                    case "add", "give" -> plugin.depositCoins(target.getUniqueId(), amount);
+                    case "add", "give" -> {
+                        if (!plugin.depositCoins(target.getUniqueId(), amount)) {
+                            plugin.messages.send(sender, "invalid-positive");
+                            return;
+                        }
+                    }
                     case "set" -> plugin.setCoinBalance(target.getUniqueId(), amount);
-                    case "take", "remove" -> plugin.withdrawCoins(target.getUniqueId(), amount);
+                    case "take", "remove" -> {
+                        if (!plugin.withdrawCoins(target.getUniqueId(), amount)) {
+                            plugin.messages.send(sender, "target-insufficient", "currency", plugin.coinName());
+                            return;
+                        }
+                    }
                     default -> {
-                        sender.sendMessage(ChatColor.RED + "Unknown action: " + mode);
+                        plugin.messages.send(sender, "unknown-action", "action", mode);
                         return;
                     }
                 }
-                sender.sendMessage(ChatColor.GREEN + "Updated " + target.getName() + "'s " + plugin.coinName() + " balance to " + plugin.formatAmount(plugin.getCoinBalance(target.getUniqueId())) + ".");
+                plugin.messages.send(sender, "economy-updated", "player", target.getName(), "currency", plugin.coinName(),
+                    "balance", plugin.formatAmount(plugin.getCoinBalance(target.getUniqueId())));
             } catch (NumberFormatException exception) {
-                sender.sendMessage(ChatColor.RED + "Please enter a valid amount.");
+                plugin.messages.send(sender, "invalid-number");
             }
         }
 
         private void handleCreditMutation(CommandSender sender, String[] args, String mode) {
             if (!sender.hasPermission("sinnercred.admin")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to do that.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
             int playerIndex = args[0].equalsIgnoreCase("credits") ? 2 : 1;
             int amountIndex = playerIndex + 1;
             if (args.length <= amountIndex) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred credits <add|set|take> <player> <amount>");
+                plugin.messages.send(sender, "usage-credit-mutation", "command", plugin.commands.mainLabel());
                 return;
             }
             OfflinePlayer target = Bukkit.getOfflinePlayer(args[playerIndex]);
             if (target.getName() == null) {
-                sender.sendMessage(ChatColor.RED + "Player not found: " + args[playerIndex]);
+                plugin.messages.send(sender, "player-not-found", "player", args[playerIndex]);
                 return;
             }
             try {
                 double amount = Double.parseDouble(args[amountIndex]);
                 if (!Double.isFinite(amount) || amount < 0.0D) {
-                    sender.sendMessage(ChatColor.RED + "Please enter a finite, non-negative amount.");
+                    plugin.messages.send(sender, "invalid-nonnegative");
                     return;
                 }
                 switch (mode.toLowerCase()) {
                     case "add", "give" -> {
                         if (!plugin.depositCredits(target.getUniqueId(), amount)) {
-                            sender.sendMessage(ChatColor.RED + "Please enter an amount greater than zero.");
+                            plugin.messages.send(sender, "invalid-positive");
                             return;
                         }
                         Bukkit.getPluginManager().callEvent(new CreditPurchaseEvent(target, amount));
@@ -1101,45 +1311,46 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                     case "set" -> plugin.setCreditBalance(target.getUniqueId(), amount);
                     case "take", "remove" -> {
                         if (!plugin.withdrawCredits(target.getUniqueId(), amount)) {
-                            sender.sendMessage(ChatColor.RED + "The player does not have enough credits.");
+                            plugin.messages.send(sender, "target-insufficient", "currency", plugin.currencyName());
                             return;
                         }
                     }
                     default -> {
-                        sender.sendMessage(ChatColor.RED + "Unknown action: " + mode);
+                        plugin.messages.send(sender, "unknown-action", "action", mode);
                         return;
                     }
                 }
                 String targetName = target.getName() == null ? args[playerIndex] : target.getName();
-                sender.sendMessage(ChatColor.GREEN + "Updated " + targetName + "'s " + plugin.currencyName() + " balance to " + plugin.formatAmount(plugin.getCreditBalance(target.getUniqueId())) + ".");
+                plugin.messages.send(sender, "economy-updated", "player", targetName, "currency", plugin.currencyName(),
+                    "balance", plugin.formatAmount(plugin.getCreditBalance(target.getUniqueId())));
             } catch (NumberFormatException exception) {
-                sender.sendMessage(ChatColor.RED + "Please enter a valid amount.");
+                plugin.messages.send(sender, "invalid-number");
             }
         }
 
         private void handleWithdraw(CommandSender sender, String[] args) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage(ChatColor.RED + "This command can only be used by a player.");
+                plugin.messages.send(sender, "player-only");
                 return;
             }
             int amountIndex = args[0].equalsIgnoreCase("credits") ? 2 : 1;
             if (args.length <= amountIndex) {
-                sender.sendMessage(ChatColor.RED + "Usage: /credits withdraw <amount>");
+                plugin.messages.send(sender, "usage-withdraw", "command", plugin.commands.creditLabel());
                 return;
             }
             double amount;
             try {
                 amount = Double.parseDouble(args[amountIndex]);
             } catch (NumberFormatException exception) {
-                sender.sendMessage(ChatColor.RED + "Please enter a valid amount.");
+                plugin.messages.send(sender, "invalid-number");
                 return;
             }
             if (!Double.isFinite(amount) || amount <= 0.0D) {
-                sender.sendMessage(ChatColor.RED + "Please enter an amount greater than zero.");
+                plugin.messages.send(sender, "invalid-positive");
                 return;
             }
             if (!plugin.withdrawCredits(player.getUniqueId(), amount)) {
-                sender.sendMessage(ChatColor.RED + "You do not have enough credits to withdraw that amount.");
+                plugin.messages.send(sender, "insufficient-funds", "currency", plugin.currencyName());
                 return;
             }
             ItemStack item = plugin.createCreditItem(player.getUniqueId(), player.getName(), amount);
@@ -1148,7 +1359,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             } else {
                 player.getInventory().addItem(item);
             }
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&aWithdrawn &6" + plugin.formatAmount(amount) + " &acredits as a token."));
+            plugin.messages.send(sender, "withdrawn", "amount", plugin.formatAmount(amount));
         }
 
         private void handleInspect(CommandSender sender, String[] args) {
@@ -1158,104 +1369,107 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                 if (plugin.isCreditItem(item)) {
                     CreditTokenRecord record = plugin.getCreditRecord(item);
                     if (record != null) {
-                        sender.sendMessage(ChatColor.YELLOW + "Token: " + record.token());
-                        sender.sendMessage(ChatColor.YELLOW + "Owner: " + record.ownerName());
-                        sender.sendMessage(ChatColor.YELLOW + "Amount: " + plugin.formatAmount(record.amount()));
-                        sender.sendMessage(ChatColor.YELLOW + "Status: " + record.status());
-                        sender.sendMessage(ChatColor.YELLOW + "Redeemer: " + (record.redeemer().isEmpty() ? "None" : record.redeemer()));
-                        sender.sendMessage(ChatColor.YELLOW + "Created: " + record.createdDate());
+                        sendRecord(sender, record);
                         return;
                     }
                 }
             }
             String token = creditsCommand ? (args.length >= 3 ? args[2] : null) : (args.length >= 2 ? args[1] : null);
             if (token == null) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred inspect <token>");
+                plugin.messages.send(sender, "usage-inspect", "command", plugin.commands.mainLabel());
                 return;
             }
             CreditTokenRecord record = plugin.getCreditRecord(token);
             if (record == null) {
-                sender.sendMessage(ChatColor.RED + "No credit record found for token: " + token);
+                plugin.messages.send(sender, "record-not-found", "token", token);
                 return;
             }
-            sender.sendMessage(ChatColor.YELLOW + "Token: " + record.token());
-            sender.sendMessage(ChatColor.YELLOW + "Owner: " + record.ownerName());
-            sender.sendMessage(ChatColor.YELLOW + "Amount: " + plugin.formatAmount(record.amount()));
-            sender.sendMessage(ChatColor.YELLOW + "Status: " + record.status());
-            sender.sendMessage(ChatColor.YELLOW + "Redeemer: " + (record.redeemer().isEmpty() ? "None" : record.redeemer()));
-            sender.sendMessage(ChatColor.YELLOW + "Created: " + record.createdDate());
+            sendRecord(sender, record);
         }
 
         private void handleLookup(CommandSender sender, String[] args) {
             if (!sender.hasPermission("sinnercred.lookup")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to look up credit token history.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
             boolean creditsCommand = args[0].equalsIgnoreCase("credits");
             String token = creditsCommand ? (args.length >= 3 ? args[2] : null) : (args.length >= 2 ? args[1] : null);
             if (token == null) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred lookup <token>");
+                plugin.messages.send(sender, "usage-lookup", "command", plugin.commands.mainLabel());
                 return;
             }
             CreditTokenRecord record = plugin.getCreditRecord(token);
             if (record == null) {
-                sender.sendMessage(ChatColor.RED + "No credit record found for token: " + token);
+                plugin.messages.send(sender, "record-not-found", "token", token);
                 return;
             }
-            sender.sendMessage(ChatColor.YELLOW + "Token: " + record.token());
-            sender.sendMessage(ChatColor.YELLOW + "Owner: " + record.ownerName());
-            sender.sendMessage(ChatColor.YELLOW + "Amount: " + plugin.formatAmount(record.amount()));
-            sender.sendMessage(ChatColor.YELLOW + "Status: " + record.status());
-            sender.sendMessage(ChatColor.YELLOW + "Redeemer: " + (record.redeemer().isEmpty() ? "None" : record.redeemer()));
-            sender.sendMessage(ChatColor.YELLOW + "Created: " + record.createdDate());
-            sender.sendMessage(ChatColor.YELLOW + "Last holder: " + record.lastKnownHolder());
-            sender.sendMessage(ChatColor.YELLOW + "Last location: " + record.lastKnownLocation());
-            sender.sendMessage(ChatColor.YELLOW + "Last event: " + record.lastEvent());
-            sender.sendMessage(ChatColor.YELLOW + "Last seen: " + record.lastSeenDate());
-            sender.sendMessage(ChatColor.YELLOW + "Destroyed by: " + (record.destructionCause().isEmpty() ? "Not recorded" : record.destructionCause()));
+            sendRecord(sender, record);
+            plugin.messages.send(sender, "last-holder", "holder", record.lastKnownHolder());
+            plugin.messages.send(sender, "last-location", "location", record.lastKnownLocation());
+            plugin.messages.send(sender, "last-event", "event", record.lastEvent());
+            plugin.messages.send(sender, "last-seen", "seen", record.lastSeenDate());
+            plugin.messages.send(sender, "destroyed-by", "cause", record.destructionCause().isEmpty()
+                ? plugin.messages.text("not-recorded") : record.destructionCause());
+        }
+
+        private void sendRecord(CommandSender sender, CreditTokenRecord record) {
+            plugin.messages.send(sender, "token", "token", record.token());
+            plugin.messages.send(sender, "owner", "owner", record.ownerName());
+            plugin.messages.send(sender, "amount", "amount", plugin.formatAmount(record.amount()));
+            plugin.messages.send(sender, "status", "status", record.status());
+            plugin.messages.send(sender, "redeemer", "redeemer", record.redeemer().isEmpty()
+                ? plugin.messages.text("none") : record.redeemer());
+            plugin.messages.send(sender, "created", "created", record.createdDate());
         }
 
         private void handleRestore(CommandSender sender, String[] args) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage(ChatColor.RED + "This command can only be used by a player.");
+                plugin.messages.send(sender, "player-only");
                 return;
             }
             if (!sender.hasPermission("sinnercred.admin")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to do that.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
             boolean creditsCommand = args[0].equalsIgnoreCase("credits");
             String token = creditsCommand ? (args.length >= 3 ? args[2] : null) : (args.length >= 2 ? args[1] : null);
             if (token == null) {
-                sender.sendMessage(ChatColor.RED + "Usage: /sinnercred restore <token>");
+                plugin.messages.send(sender, "usage-restore", "command", plugin.commands.mainLabel());
                 return;
             }
             CreditTokenRecord record = plugin.getCreditRecord(token);
             if (record == null) {
-                sender.sendMessage(ChatColor.RED + "No record found for token: " + token);
+                plugin.messages.send(sender, "record-not-found", "token", token);
                 return;
             }
             if (!"ACTIVE".equalsIgnoreCase(record.status())) {
-                sender.sendMessage(ChatColor.RED + "Redeemed credit tokens cannot be restored.");
+                plugin.messages.send(sender, "restore-redeemed");
                 return;
             }
             ItemStack tokenItem = plugin.createCreditItem(record);
             Map<Integer, ItemStack> overflow = player.getInventory().addItem(tokenItem);
             overflow.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
-            sender.sendMessage(ChatColor.GREEN + "Restored credit token " + token + " to your inventory.");
+            plugin.messages.send(sender, "restored", "token", token);
         }
 
         private void handleReload(CommandSender sender) {
             if (!sender.hasPermission("sinnercred.admin")) {
-                sender.sendMessage(ChatColor.RED + "You do not have permission to do that.");
+                plugin.messages.send(sender, "no-permission");
                 return;
             }
             plugin.reloadConfig();
-            sender.sendMessage(ChatColor.GREEN + "SinnerCred configuration reloaded.");
+            try {
+                plugin.messages.reload();
+            } catch (IOException | InvalidConfigurationException exception) {
+                plugin.getLogger().severe("Unable to reload ChatMessages.yml: " + exception.getMessage());
+                plugin.messages.send(sender, "reload-failed");
+                return;
+            }
+            plugin.messages.send(sender, "reloaded");
         }
 
         private void sendUsage(CommandSender sender) {
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8[&6SinnerCred&8]&r &7Usage: /sinnercred <balance|withdraw|inspect|restore|addcredits|setcredits|takecredits|addcoins|setcoins|takecoins>"));
+            plugin.messages.send(sender, "usage", "command", plugin.commands.mainLabel());
         }
     }
 }

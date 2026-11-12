@@ -3,6 +3,7 @@ package dev.sinnerchat;
 import dev.sinnerchat.animation.AnimatedGlyphService;
 import dev.sinnerchat.api.ChatHookManager;
 import dev.sinnerchat.api.ChatTransport;
+import dev.sinnerchat.api.CurrencyPayment;
 import dev.sinnerchat.api.LocalChatTransport;
 import dev.sinnerchat.api.SinnerChatHook;
 import dev.sinnerchat.api.SinnerChatMessageEvent;
@@ -12,8 +13,8 @@ import dev.sinnerchat.chat.DefaultChatListener;
 import dev.sinnerchat.chat.MiniMessageChatFormatter;
 import dev.sinnerchat.integration.BetterGuiHook;
 import dev.sinnerchat.integration.PlaceholderApiHook;
+import dev.sinnerchat.integration.VaultCurrencyHook;
 import dev.sinnerchat.profile.ChatProfileStore;
-import net.milkbowl.vault.economy.Economy;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -30,6 +31,7 @@ public final class SinnerChatPlugin extends JavaPlugin {
     private ChatHookManager hooks;
     private AnimatedGlyphService animatedGlyphs;
     private BetterGuiHook betterGuiHook;
+    private VaultCurrencyHook vaultCurrencyHook;
     private final Set<String> loadedHookNames = new HashSet<>();
     private LocalChatTransport localTransport;
     private boolean missingTransportWarned;
@@ -97,18 +99,16 @@ public final class SinnerChatPlugin extends JavaPlugin {
         }
     }
 
-    public Economy creditsEconomy() {
+    public CurrencyPayment currencyPayment(boolean coins) {
         if (!getServer().getPluginManager().isPluginEnabled("Vault")
             || !getServer().getPluginManager().isPluginEnabled("SinnerCred")) {
             return null;
         }
-        RegisteredServiceProvider<Economy> registration = getServer().getServicesManager().getRegistration(Economy.class);
-        if (registration == null) {
-            return null;
+        if (vaultCurrencyHook == null) {
+            vaultCurrencyHook = new VaultCurrencyHook(this);
+            registerHook(vaultCurrencyHook);
         }
-        Economy economy = registration.getProvider();
-        String expectedProvider = getConfig().getString("integrations.credits-economy", "SinnerCred");
-        return economy.getName().equalsIgnoreCase(expectedProvider) ? economy : null;
+        return vaultCurrencyHook.find(coins);
     }
 
     public AnimatedGlyphService animatedGlyphs() {

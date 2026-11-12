@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.PluginStartupTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:36.137Z" hostname="SILENTSYSTEM" time="0.061">
+  <properties/>
+  <testcase name="startsWithoutOptionalPluginsAndRegistersWorkingCommands()" classname="dev.sinnercred.PluginStartupTest" time="0.061"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[nov 12, 2026 6:51:36 P.M. dev.sinnercred.SinnerCredPlugin onEnable
+INFO: SinnerCred enabled.
+]]></system-err>
+</testsuite>

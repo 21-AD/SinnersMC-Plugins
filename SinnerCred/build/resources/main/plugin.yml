@@ -1,0 +1,17 @@
+name: SinnerCred
+version: '0.1.0'
+main: dev.sinnercred.SinnerCredPlugin
+api-version: '26.3'
+authors: [YOURNAME]
+description: Paper economy plugin with Vault, credit tokens, and PlaceholderAPI integrations.
+softdepend: [Vault, PlaceholderAPI, BetterGUI]
+permissions:
+  sinnercred.use:
+    description: Use SinnerCred player economy commands.
+    default: true
+  sinnercred.admin:
+    description: Manage SinnerCred balances and configuration.
+    default: op
+  sinnercred.lookup:
+    description: Look up a credit token's history and last known location.
+    default: false

@@ -1,0 +1,73 @@
+[21:53:45] [ServerMain/INFO]: [bootstrap] Running Java 25 (OpenJDK 64-Bit Server VM 25.0.5+8-LTS; Eclipse Adoptium Temurin-25.0.5+8) on Windows 11 10.0 (amd64)
+[21:53:45] [ServerMain/INFO]: [bootstrap] Loading Paper 26.3-249-main@1a995d6 (2026-11-11T18:01:48Z) for Minecraft 26.3
+[21:53:45] [ServerMain/INFO]: [PluginInitializerManager] Initializing plugins...
+[21:53:45] [ServerMain/INFO]: [PluginInitializerManager] Initialized 1 plugin
+[21:53:45] [ServerMain/INFO]: [PluginInitializerManager] Bukkit plugins (1):
+ - SinnerCred (0.1.0)
+[21:53:45] [CrashReport preload thread/WARN]: [oshi.util.platform.windows.PerfCounterWildcardQuery] Failed to locate performance object for Process in the registry. Performance counters may be corrupt. Pdh call failed with error code 0xC0000BB8
+[21:53:45] [CrashReport preload thread/INFO]: [oshi.util.platform.windows.PerfCounterWildcardQuery] Disabling further attempts to query Process.
+[21:53:47] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Initialising converters for DataConverter...
+[21:53:47] [ServerMain/INFO]: [com.destroystokyo.paper.profile.PaperServicesDiscoveryService] Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[21:53:47] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Finished initialising converters for DataConverter in 221,5ms
+[21:53:48] [Worker-Main-2/INFO]: Loaded 1866 advancements
+[21:53:48] [Server thread/INFO]: Starting minecraft server version 26.3
+[21:53:48] [Server thread/INFO]: Loading properties
+[21:53:48] [Server thread/INFO]: This server is running Paper version 26.3-249-main@1a995d6 (2026-11-11T18:01:48Z) (Implementing API version 26.3.build.249-stable)
+[21:53:48] [Server thread/INFO]: [spark] This server bundles the spark profiler. For more information please visit https://docs.papermc.io/paper/profiling
+[21:53:48] [Server thread/INFO]: Server Ping Player Sample Count: 12
+[21:53:48] [Server thread/INFO]: Using 4 threads for Netty based IO
+[21:53:49] [Server thread/INFO]: [MoonriseCommon] Paper is using 2 worker threads, 1 I/O threads
+[21:53:49] [Paper FMA initialiser/INFO]: [ca.spottedleaf.moonrise.common.util.FMA] FMA supported: true as determined by performance comparison test
+[21:53:49] [Server thread/INFO]: Default game type: SURVIVAL
+[21:53:49] [Server thread/INFO]: Generating keypair
+[21:53:49] [Server thread/INFO]: Starting Minecraft server on *:25565
+[21:53:49] [Server thread/INFO]: Paper: Using Java compression from Velocity.
+[21:53:49] [Server thread/INFO]: Paper: Using Java cipher from Velocity.
+[21:53:49] [Server thread/INFO]: [SinnerCred] Loading server plugin SinnerCred v0.1.0
+[21:53:49] [Server thread/INFO]: Preparing level "world"
+[21:53:49] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:overworld'...
+[21:53:49] [Server thread/INFO]: Prepared spawn area in 1 ms
+[21:53:49] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_nether'...
+[21:53:49] [Server thread/INFO]: Prepared spawn area in 2 ms
+[21:53:49] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_end'...
+[21:53:49] [Server thread/INFO]: Prepared spawn area in 1 ms
+[21:53:49] [Server thread/INFO]: Done preparing level "world" (0.255s)
+[21:53:49] [Server thread/INFO]: [SinnerCred] Enabling SinnerCred v0.1.0
+[21:53:49] [Server thread/INFO]: [SinnerCred] SinnerCred enabled.
+[21:53:49] [Server thread/INFO]: [spark] Starting background profiler...
+[21:53:49] [Server thread/INFO]: [spark] The async-profiler engine is not supported for your os/arch (windows11/amd64), so the built-in Java engine will be used instead.
+[21:53:49] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[21:53:49] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[21:53:49] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[21:53:49] [Server thread/INFO]: Running delayed init tasks
+[21:53:49] [Server thread/INFO]: Done (4.944s)! For help, type "help"
+[21:54:07] [Server thread/INFO]: System chat: Stopping the server
+[21:54:07] [Server thread/INFO]: Stopping server
+[21:54:07] [Server thread/INFO]: [SinnerCred] Disabling SinnerCred v0.1.0
+[21:54:07] [Server thread/INFO]: Saving players
+[21:54:07] [Server thread/INFO]: Saving worlds
+[21:54:07] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:overworld'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:overworld'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:overworld'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:overworld' in 0,00s
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:overworld'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:overworld'
+[21:54:07] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_nether'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_nether'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_nether'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_nether' in 0,00s
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_nether'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_nether'
+[21:54:07] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_end'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_end'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_end'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_end' in 0,00s
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_end'
+[21:54:07] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_end'
+[21:54:07] [Server thread/INFO]: Waiting for all RegionFile I/O tasks to complete...
+[21:54:07] [Server thread/INFO]: All RegionFile I/O tasks to complete
+[21:54:07] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of worker pool for up to 60s...
+[21:54:07] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of I/O pool for up to 60s...

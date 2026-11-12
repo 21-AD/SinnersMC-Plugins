@@ -4,18 +4,7 @@ main: dev.sinnercred.SinnerCredPlugin
 api-version: '26.3'
 authors: [YOURNAME]
 description: Paper economy plugin with Vault, credit tokens, and PlaceholderAPI integrations.
-softdepend: [Vault, PlaceholderAPI]
-commands:
-  sinnercred:
-    description: Main economy and credit management commands.
-    aliases: [money, cred, balance]
-    permission: sinnercred.use
-    usage: /sinnercred <balance|withdraw|inspect|lookup|restore|addcredits|setcredits|takecredits|addcoins|setcoins|takecoins>
-  credits:
-    description: Check and manage credits.
-    aliases: [credit]
-    permission: sinnercred.use
-    usage: /credits <balance|withdraw|inspect|restore>
+softdepend: [Vault, PlaceholderAPI, BetterGUI]
 permissions:
   sinnercred.use:
     description: Use SinnerCred player economy commands.

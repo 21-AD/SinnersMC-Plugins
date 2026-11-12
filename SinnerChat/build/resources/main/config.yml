@@ -1,0 +1,48 @@
+chat:
+  force-default: true
+  allow-player-formatting: true
+  format: "<prefix><gray><player></gray><dark_gray>: <reset><message><suffix>"
+  default-prefix: ""
+  default-suffix: ""
+  default-color: white
+
+chat-colors:
+  white:
+    display-name: White
+    hex: "#FFFFFF"
+    cost-credits: 0
+    cost-coins: 0
+  aqua:
+    display-name: Aqua
+    hex: "#55FFFF"
+    cost-credits: 25
+    cost-coins: 25
+  gold:
+    display-name: Gold
+    hex: "#FFAA00"
+    cost-credits: 50
+    cost-coins: 50
+  pink:
+    display-name: Pink
+    hex: "#FF55FF"
+    cost-credits: 75
+    cost-coins: 75
+
+integrations:
+  placeholderapi: true
+  transport: local
+  credits-economy: SinnerCred
+  coins-economy: SinnerCred-Coins
+
+resource-pack:
+  url: ""
+  sha1: ""
+  required: true
+  prompt: "SinnerChat custom assets"
+
+animation:
+  frame-size: 32
+  frame-time-ticks: 2
+  max-frames: 120
+  glyph-height: 16
+  glyph-ascent: 12

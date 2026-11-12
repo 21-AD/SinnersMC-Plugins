@@ -1,0 +1,17 @@
+currency:
+  singular: Credit
+  plural: Credits
+  coins-singular: Coin
+  coins-plural: Coins
+  symbol: "$"
+  decimals: 2
+  starting-balance: 0.00
+
+credit-item:
+  material: PAPER
+  custom-name: "&6&lCredit Token"
+  lore:
+    - "&7Owner: {owner}"
+    - "&7Amount: {amount}"
+    - "&7Status: {status}"
+    - "&7Token: {token}"

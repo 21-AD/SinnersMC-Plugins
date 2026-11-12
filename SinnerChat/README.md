@@ -2,6 +2,12 @@
 
 SinnerChat is a Paper 26.3 chat plugin built for Java 25. It replaces Paper's normal player-chat rendering when `chat.force-default` is enabled.
 
+## Install
+
+1. Build the plugin (see below), or obtain a built SinnerChat JAR.
+2. Put the JAR in the server's `plugins` directory. Vault and SinnerCred are required for paid color purchases; BetterGUI and PlaceholderAPI are optional.
+3. Start or restart the server, then edit `plugins/SinnerChat/config.yml`. Run `/sinnerchat reload` to apply configuration changes.
+
 ## Build
 
 Run the build with Gradle 9.2.1 or newer and Java 25:
@@ -10,11 +16,15 @@ Run the build with Gradle 9.2.1 or newer and Java 25:
 gradle build
 ```
 
-The plugin jar is written to `build/libs/SinnerChat-0.1.0.jar`.
+The plugin JAR is written to `build/libs/SinnerChat-0.1.0.jar`. Run `gradle test` for the automated tests. The combined [runtime-check](../runtime-check/README.md) starts both plugins on an isolated server but does not install optional integrations.
+
+On pushes to `main` that change the plugin build or source, GitHub Actions copies the built jar to `Update/SinnerChat.jar`.
 
 ## Formatting
 
 Chat templates, prefixes, and suffixes use MiniMessage. Hex colors, gradients, rainbow colors, and text decorations are supported. Player message formatting is controlled by `chat.allow-player-formatting`.
+
+The `chat.format` template supports `<prefix>`, `<player>`, `<message>`, and `<suffix>`. For example, `<#ff8800>text</#ff8800>` uses a hex color and `<gradient:#ff0000:#0000ff>text</gradient>` creates a gradient. SinnerCred's `ChatMessages.yml` configures SinnerCred messages only; SinnerChat command responses are not configured there.
 
 Admin commands:
 
@@ -26,26 +36,45 @@ Admin commands:
 /sinnerchat reload
 ```
 
-Prefix and suffix profiles are saved in `plugins/SinnerChat/profiles.yml`. The `sinnerchat.admin` permission is required for these commands.
+Prefix and suffix profiles are saved in `plugins/SinnerChat/profiles.yml`. Target players must be online or cached. The `sinnerchat.admin` permission is required for these commands.
 
 ## Chat Colors
 
-Set `chat.default-color` to the free color ID. Additional entries under `chat-colors` define a display name, hex color, and `cost-credits` price. Players can use:
+Set `chat.default-color` to the free color ID. Additional entries under `chat-colors` define a display name, hex color, `cost-credits`, and optionally `cost-coins`. Players can use:
 
 ```text
 /chatcolor list
 /chatcolor current
-/chatcolor buy <color>
+/chatcolor buy <color> [credits|coins]
 /chatcolor enable <color>
 ```
 
-Selected and unlocked color IDs are saved with each player's chat profile. Paid color purchases use Vault only when the active provider name matches `integrations.credits-economy` (default `SinnerCred`); this expects SinnerCred's Credits economy, not a Coins balance. If that provider is unavailable, the purchase is refused without charging.
+Selected and unlocked color IDs are saved with each player's chat profile. `/chatcolor buy <color>` defaults to Credits. Specify `coins` to use the configured `cost-coins`; colors without that price cannot be bought with Coins. The bundled example prices use a 1:1 numeric ratio, which can be changed per color; no currency conversion occurs. Add `cost-coins` to existing custom colors to enable the option.
 
-When BetterGUI is installed, player-side `/chatcolor` or `/chatcolor gui` opens a generated menu at `plugins/BetterGUI/menu/sinnerchat-chatcolor.yml`. The menu contains separate select and unlock buttons for each configured color. SinnerChat refreshes it on startup, config reload, and gradient changes. Without BetterGUI, `/chatcolor` falls back to the text list and the buy/enable commands remain available.
+Example color in `config.yml`:
 
-Staff with `sinnerchat.admin` can add reusable gradient colors with `/chatgradient add <id> <credits> <#hex1> <#hex2> [#hex3...]`, inspect them with `/chatgradient list`, or remove one with `/chatgradient remove <id>`. Players then use the normal `/chatcolor buy <id>` and `/chatcolor enable <id>` commands.
+```yaml
+chat-colors:
+  aqua:
+    display-name: Aqua
+    hex: "#55FFFF"
+    cost-credits: 25
+    cost-coins: 50
+```
+
+Paid purchases require Vault and SinnerCred. SinnerChat independently discovers SinnerCred-owned providers named by `integrations.credits-economy` and `integrations.coins-economy` (defaults `SinnerCred` and `SinnerCred-Coins`). If the chosen provider is unavailable or rejects the payment, the color is not unlocked. If saving the unlock fails after charging, SinnerChat attempts a refund and logs any refund failure. The balance and profile are separate files, so back up both and note that an unexpected server crash between charging and saving cannot be automatically reconciled.
+
+When BetterGUI is installed, player-side `/chatcolor` or `/chatcolor gui` opens a generated menu at `plugins/BetterGUI/menu/sinnerchat-chatcolor.yml`. The menu contains select and unlock buttons. On an unlock button with both prices, left-click pays Credits and right-click pays Coins. The menu supports up to 26 colors; additional colors remain available through commands. SinnerChat regenerates the file on startup, config reload, and gradient changes, replacing manual edits. Without BetterGUI, `/chatcolor` falls back to the text list and the buy/enable commands remain available.
+
+Staff with `sinnerchat.admin` can add reusable gradient colors with `/chatgradient add <id> <credits> <#hex1> <#hex2> [#hex3...]`, inspect them with `/chatgradient list`, or remove one with `/chatgradient remove <id>`. This command sets only the Credits price: add `cost-coins` to the gradient in `config.yml` and reload to enable Coins. Players then use the normal `/chatcolor buy <id>` and `/chatcolor enable <id>` commands.
 
 When PlaceholderAPI is installed, its placeholders are resolved in the configured chat template and profiles. SinnerChat also provides `%sinnerchat_prefix%` and `%sinnerchat_suffix%`.
+
+## Permissions and data
+
+- `sinnerchat.use` (everyone by default) allows the main chat and color commands.
+- `sinnerchat.admin` (operators by default) allows profile management, gradients, GIF generation, and reloads.
+- Back up `plugins/SinnerChat/config.yml` and `plugins/SinnerChat/profiles.yml`. The profile file contains prefixes, suffixes, selected colors, and unlocks. Back up SinnerCred balances alongside it when purchases are enabled.
 
 ## Extensions
 
@@ -56,3 +85,7 @@ Other plugins can listen for `SinnerChatMessageEvent`, register a `SinnerChatHoo
 Drop `.gif` files in `plugins/SinnerChat/gifs`, then run `/sinnerchat gif generate`. SinnerChat samples the animation, emits a Minecraft 26.3 resource-pack ZIP, maps frames to `<gif:name>` MiniMessage tags, and updates the pack SHA-1 in config. The command reports the ZIP location and hash.
 
 Host the ZIP at an HTTPS URL and set `resource-pack.url` so clients receive it. Set `resource-pack.required: true` to disconnect players who reject it. Animated glyphs use a version-specific core text shader override; packs that replace `assets/minecraft/shaders/core/text.fsh` may conflict, and Minecraft updates can require shader adjustments. The generated pack targets format 97.1 (Minecraft 26.3).
+
+## Verification
+
+On November 12, 2026, both plugins passed their Gradle tests and an isolated Paper 26.3 / Java 25 server check using the supplied Vault 1.7.4-custom, PlaceholderAPI 2.12.3, and BetterGUI 10.7 JARs. Server-side checks covered both purchase currencies, failed purchases, PlaceholderAPI, loaded menus, and persistence across a restart. Purchases used a simulated player; player-to-player payments and GUI clicks were not tested in-game.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.BalanceTransactionStoreTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:34.853Z" hostname="SILENTSYSTEM" time="0.07">
+  <properties/>
+  <testcase name="reportsFailureAndCleansUpTemporaryFile()" classname="dev.sinnercred.BalanceTransactionStoreTest" time="0.048"/>
+  <testcase name="replacesBothCurrenciesTogether()" classname="dev.sinnercred.BalanceTransactionStoreTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[nov 12, 2026 6:51:34 P.M. dev.sinnercred.BalanceTransactionStore save
+SEVERE: Balance transaction cancelled: could not save balances: C:\Users\jeffr\AppData\Local\Temp\junit-7635157654114391256\balances-13131536837546387342.tmp -> C:\Users\jeffr\AppData\Local\Temp\junit-7635157654114391256\occupied
+]]></system-err>
+</testsuite>

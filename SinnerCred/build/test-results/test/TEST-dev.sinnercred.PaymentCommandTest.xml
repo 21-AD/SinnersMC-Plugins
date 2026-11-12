@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.PaymentCommandTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:36.096Z" hostname="SILENTSYSTEM" time="0.037">
+  <properties/>
+  <testcase name="paysOnlyChosenCurrencyAndPersistsBothAccounts()" classname="dev.sinnercred.PaymentCommandTest" time="0.019"/>
+  <testcase name="vaultCurrenciesAreIndependentAndRefundsPersist()" classname="dev.sinnercred.PaymentCommandTest" time="0.01"/>
+  <testcase name="invalidInsufficientAndFailedWritesDoNotMoveMoney()" classname="dev.sinnercred.PaymentCommandTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[nov 12, 2026 6:51:36 P.M. dev.sinnercred.BalanceTransactionStore save
+SEVERE: Balance transaction cancelled: could not save balances: C:\Users\jeffr\AppData\Local\Temp\junit-12560033366898441962\balances-17965593496365117306.tmp -> C:\Users\jeffr\AppData\Local\Temp\junit-12560033366898441962\balances.yml
+]]></system-err>
+</testsuite>

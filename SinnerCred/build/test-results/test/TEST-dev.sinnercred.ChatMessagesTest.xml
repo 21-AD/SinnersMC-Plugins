@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnercred.ChatMessagesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:35.952Z" hostname="SILENTSYSTEM" time="0.044">
+  <properties/>
+  <testcase name="sinnerChatMiniMessageSupportsColorsWithoutParsingPlaceholderValues()" classname="dev.sinnercred.ChatMessagesTest" time="0.037"/>
+  <testcase name="sinnerChatPaletteSupportsSolidAndGradientColors()" classname="dev.sinnercred.ChatMessagesTest" time="0.006"/>
+  <testcase name="legacyHexAndLiteralPlaceholders()" classname="dev.sinnercred.ChatMessagesTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

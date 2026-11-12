@@ -1,0 +1,30 @@
+name: SinnerChat
+version: '0.1.0'
+main: dev.sinnerchat.SinnerChatPlugin
+api-version: '26.3'
+authors: [21-AD]
+description: Configurable MiniMessage chat with extensible chat events and hooks.
+softdepend: [PlaceholderAPI, Vault, SinnerCred, BetterGUI]
+commands:
+  sinnerchat:
+    description: Manage SinnerChat chat formatting and player styles.
+    aliases: [schat]
+    permission: sinnerchat.use
+    usage: /sinnerchat <prefix|suffix|gif|reload>
+  chatcolor:
+    description: Choose or purchase a chat color.
+    aliases: [chatcolour]
+    permission: sinnerchat.use
+    usage: /chatcolor <list|current|buy|enable> [color]
+  chatgradient:
+    description: Create, list, and remove purchasable chat gradients.
+    aliases: [chatgradients]
+    permission: sinnerchat.admin
+    usage: /chatgradient <add|list|remove> ...
+permissions:
+  sinnerchat.use:
+    description: Use SinnerChat commands.
+    default: true
+  sinnerchat.admin:
+    description: Manage SinnerChat formatting and player styles.
+    default: op

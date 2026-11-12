@@ -11,23 +11,28 @@ chat-colors:
     display-name: White
     hex: "#FFFFFF"
     cost-credits: 0
+    cost-coins: 0
   aqua:
     display-name: Aqua
     hex: "#55FFFF"
     cost-credits: 25
+    cost-coins: 25
   gold:
     display-name: Gold
     hex: "#FFAA00"
     cost-credits: 50
+    cost-coins: 50
   pink:
     display-name: Pink
     hex: "#FF55FF"
     cost-credits: 75
+    cost-coins: 75
 
 integrations:
   placeholderapi: true
   transport: local
   credits-economy: SinnerCred
+  coins-economy: SinnerCred-Coins
 
 resource-pack:
   url: ""

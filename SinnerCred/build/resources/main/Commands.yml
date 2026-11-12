@@ -1,0 +1,44 @@
+# Restart after changes. Set hide-original to true and choose a different label
+# to remove the original root and its namespaced fallback.
+main:
+  enabled: true
+  label: sinnercred
+  aliases: [money, cred, balance]
+  hide-original: false
+credits:
+  enabled: true
+  label: credits
+  aliases: [credit]
+  hide-original: false
+
+# Replace or remove labels to rename or disable a subcommand.
+subcommands:
+  balance: [balance, bal, check]
+  pay: [pay]
+  gui: [gui]
+  coins: [coins]
+  credits: [credits, credit]
+  addcoins: [addcoins, givecoins]
+  setcoins: [setcoins]
+  takecoins: [takecoins, removecoins]
+  addcredits: [addcredits, givecredits]
+  setcredits: [setcredits]
+  takecredits: [takecredits, removecredits]
+  withdraw: [withdraw]
+  inspect: [inspect]
+  lookup: [lookup, info]
+  restore: [restore]
+  reload: [reload]
+credits-subcommands:
+  balance: [balance]
+  withdraw: [withdraw, take-item]
+  inspect: [inspect]
+  lookup: [lookup, info]
+  restore: [restore]
+  add: [add, give]
+  set: [set]
+  take: [take]
+coins-subcommands:
+  add: [add, give]
+  set: [set]
+  take: [take, remove]

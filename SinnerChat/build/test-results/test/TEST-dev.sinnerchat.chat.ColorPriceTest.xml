@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sinnerchat.chat.ColorPriceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-12T17:51:32.444Z" hostname="SILENTSYSTEM" time="0.003">
+  <properties/>
+  <testcase name="missingCoinPricesAreNotFreeAndExistingCreditDefaultsStayFree()" classname="dev.sinnerchat.chat.ColorPriceTest" time="0.002"/>
+  <testcase name="invalidPricesCannotBePurchased()" classname="dev.sinnerchat.chat.ColorPriceTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

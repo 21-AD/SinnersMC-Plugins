@@ -2,9 +2,8 @@ package dev.sinnerchat.chat;
 
 import dev.sinnerchat.SinnerChatPlugin;
 import dev.sinnerchat.animation.AnimatedGlyphService;
+import dev.sinnerchat.api.CurrencyPayment;
 import dev.sinnerchat.profile.ChatProfileStore;
-import net.milkbowl.vault.economy.Economy;
-import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
@@ -15,6 +14,7 @@ import org.bukkit.entity.Player;
 
 import java.io.IOException;
 import java.util.Locale;
+import java.util.OptionalDouble;
 
 public final class SinnerChatCommand implements CommandExecutor {
     private final SinnerChatPlugin plugin;
@@ -175,26 +175,50 @@ public final class SinnerChatCommand implements CommandExecutor {
             return true;
         }
 
-        double cost = plugin.getConfig().getDouble("chat-colors." + colorId + ".cost-credits", 0.0D);
-        if (!Double.isFinite(cost) || cost < 0.0D) {
+        if (args.length > 3 || args.length == 3 && !args[2].equalsIgnoreCase("credits") && !args[2].equalsIgnoreCase("coins")) {
+            sender.sendMessage("Usage: /chatcolor buy <color> [credits|coins]");
+            return true;
+        }
+        boolean coins = args.length == 3 && args[2].equalsIgnoreCase("coins");
+        String pricePath = "chat-colors." + colorId + (coins ? ".cost-coins" : ".cost-credits");
+        if (coins && !plugin.getConfig().isSet(pricePath)) {
+            sender.sendMessage("This color does not have a Coins price configured.");
+            return true;
+        }
+        OptionalDouble price = ColorPrice.parse(plugin.getConfig().get(pricePath), !coins);
+        if (price.isEmpty()) {
             sender.sendMessage("That color has an invalid configured price. Contact staff.");
             return true;
         }
+        double cost = price.getAsDouble();
+        CurrencyPayment economy = null;
+        String currency = coins ? "Coins" : "Credits";
         if (cost > 0.0D) {
-            Economy economy = plugin.creditsEconomy();
+            economy = plugin.currencyPayment(coins);
             if (economy == null) {
-                sender.sendMessage("Credit purchases are unavailable because the SinnerCred Credits economy is not hooked.");
+                sender.sendMessage(currency + " purchases are unavailable because the SinnerCred economy is not hooked.");
                 return true;
             }
-            EconomyResponse response = economy.withdrawPlayer(player, cost);
-            if (!response.transactionSuccess()) {
-                sender.sendMessage("You need " + plugin.formatCredits(cost) + " Credits to buy that color.");
+            CurrencyPayment.Result response = economy.withdraw(player, cost);
+            if (!response.success()) {
+                sender.sendMessage("Purchase failed: " + response.error());
                 return true;
             }
         }
 
-        plugin.profiles().unlockChatColor(player.getUniqueId(), colorId);
-        sender.sendMessage("Purchased " + displayName(colorId) + " chat color for " + plugin.formatCredits(cost) + " Credits. Use /chatcolor enable " + colorId + ".");
+        if (!plugin.profiles().unlockChatColor(player.getUniqueId(), colorId)) {
+            if (economy != null) {
+                CurrencyPayment.Result refund = economy.deposit(player, cost);
+                if (!refund.success()) {
+                    plugin.getLogger().severe("Refund failed for " + player.getUniqueId() + ": " + cost + " " + currency + ": " + refund.error());
+                    sender.sendMessage("The color could not be saved and your refund failed. Contact staff.");
+                    return true;
+                }
+            }
+            sender.sendMessage("The color could not be saved; no payment was retained.");
+            return true;
+        }
+        sender.sendMessage("Purchased " + displayName(colorId) + " chat color for " + plugin.formatCredits(cost) + " " + currency + ". Use /chatcolor enable " + colorId + ".");
         return true;
     }
 
@@ -212,10 +236,14 @@ public final class SinnerChatCommand implements CommandExecutor {
         }
         sender.sendMessage("Available chat colors:");
         for (String id : colors.getKeys(false)) {
-            double cost = colors.getDouble(id + ".cost-credits", 0.0D);
+            OptionalDouble creditPrice = ColorPrice.parse(colors.get(id + ".cost-credits"), true);
             boolean unlocked = id.equalsIgnoreCase(plugin.getConfig().getString("chat.default-color", "white"))
                 || profile != null && profile.unlockedChatColors().contains(id);
-            String state = id.equalsIgnoreCase(selected) ? " [selected]" : unlocked ? " [owned]" : " [buy: " + plugin.formatCredits(cost) + " Credits]";
+            String coinPath = id + ".cost-coins";
+            OptionalDouble coinPrice = ColorPrice.parse(colors.get(coinPath), false);
+            String credits = creditPrice.isPresent() ? plugin.formatCredits(creditPrice.getAsDouble()) + " Credits" : "Credits unavailable";
+            String coins = colors.isSet(coinPath) ? coinPrice.isPresent() ? " or " + plugin.formatCredits(coinPrice.getAsDouble()) + " Coins" : " or Coins unavailable" : "";
+            String state = id.equalsIgnoreCase(selected) ? " [selected]" : unlocked ? " [owned]" : " [buy: " + credits + coins + "]";
             sender.sendMessage("- " + displayName(id) + state);
         }
     }
