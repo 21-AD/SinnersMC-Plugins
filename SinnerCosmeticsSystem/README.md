@@ -16,8 +16,8 @@ From this directory, build both plugins and run their tests:
 
 Artifacts:
 
-- `SinnerAntiDupe/build/libs/SinnerAntiDupe-0.1.0.jar`
-- `SinnerCosmetics/build/libs/SinnerCosmetics-0.1.0.jar`
+- `SinnerAntiDupe/build/libs/SinnerAntiDupe-<version>.jar`
+- `SinnerCosmetics/build/libs/SinnerCosmetics-<version>.jar`
 
 The Paper API dependency follows the repository's existing `26.3.build.+` convention. EcoItems is accessed through its public API via a compatibility-safe reflective hook; its JAR is not bundled or required at compile time.
 
@@ -112,9 +112,17 @@ The source ZIPs and EcoItems JAR are not included in this repository. Custom res
 - `/sinnercosmetics menu` opens the category/subcategory GUI. Click an unlocked skin to equip it; a matching armor or tool item must be equipped.
 - `/sinnercosmetics trade <cosmetic-id>` returns a new ticket for an owned skin configured with `tradeable: true`. The ownership is removed, so that skin becomes Locked again until its ticket is redeemed. Inventory overflow drops the ticket safely.
 - `/sinnercosmetics equip <cosmetic-id>` and `/sinnercosmetics unequip <slot>` are also available.
+- Run `/sinnercosmetics` for a readable command guide. Press Tab to cycle through available commands, cosmetic IDs, slots, categories, players, and import ZIPs.
 
-Armor/tool skins overlay only the item's model components. The existing item stack, enchantments, and other metadata are preserved and restored when the skin is changed or removed. Wings use a separate equipment slot and a Paper `ItemDisplay`; flight is enabled only while wings are equipped and the player's prior flight state is restored on unequip or plugin shutdown.
+Armor/tool skins overlay only the item's model components. The existing item stack, enchantments, and other metadata are preserved and restored when the skin is changed or removed. Wings use a separate equipment slot and a Paper `ItemDisplay` aligned to the player's body yaw, kept close to the back, and updated every tick; `wing-display.behind` controls its offset. Looking around does not rotate the wings with the camera. Flight starts when wings are equipped and the player's prior flight state is restored on unequip or plugin shutdown. The configurable `flight.permission` (default `essentials.fly`) is granted temporarily while wings are equipped via Bukkit's permission system, so LuckPerms can evaluate it without changing persistent user or group permissions. Set it to an empty string to disable this permission grant.
 
 ## Verification
 
 Run `.\gradlew.bat build` from this directory. Tests cover one-use/idempotent token consumption, duplicate keep-vote copy counts and reopened cases, cosmetic trade locking/persistence, catalog validation, and safe ZIP extraction. A live EcoItems migration, resource-pack rendering, and multi-backend MySQL test still require a configured Paper test server.
+
+Each successful GitHub update build advances the minor version of both plugins by `0.1.0`, updates their `Update/version.txt` manifests, and includes those versions in the Discord announcement. On startup, SinnerCosmetics and SinnerAntiDupe each check their GitHub manifest and log when a newer version is available.
+
+The GitHub Actions workflow builds and tests both plugins on qualifying pushes to `main` or `SinnerCosmetics` and publishes stable JARs:
+
+- [SinnerCosmetics.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar)
+- [SinnerAntiDupe.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar)

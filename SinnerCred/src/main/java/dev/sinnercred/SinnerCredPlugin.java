@@ -1,5 +1,6 @@
 package dev.sinnercred;
 
+import dev.sinnermc.update.SinnerUpdateChecker;
 import dev.sinnercred.hook.Hook;
 import dev.sinnercred.hook.HookManager;
 import dev.sinnercred.event.CreditPurchaseEvent;
@@ -165,6 +166,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         Bukkit.getScheduler().runTaskTimer(this, this::scanDuplicateCreditItems, 20L * 30L, 20L * 30L);
         getLogger().info("SinnerCred enabled.");
+        SinnerUpdateChecker.check(this);
     }
 
     static boolean materializeDatabaseSettings(FileConfiguration config) {

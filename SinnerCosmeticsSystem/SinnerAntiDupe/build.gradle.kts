@@ -3,11 +3,18 @@ plugins {
 }
 
 group = "dev.sinnerdupeguard"
-version = "0.1.0"
+version = "0.2.0"
+val updateBranch = providers.gradleProperty("updateBranch").orElse("SinnerCosmetics")
 
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(25))
+    }
+}
+
+sourceSets {
+    main {
+        java.srcDir(rootProject.file("../SinnerUpdate/src/main/java"))
     }
 }
 
@@ -29,6 +36,9 @@ tasks.processResources {
     filteringCharset = "UTF-8"
     filesMatching("plugin.yml") {
         expand("version" to project.version)
+    }
+    filesMatching("update.properties") {
+        expand("updateBranch" to updateBranch.get())
     }
 }
 

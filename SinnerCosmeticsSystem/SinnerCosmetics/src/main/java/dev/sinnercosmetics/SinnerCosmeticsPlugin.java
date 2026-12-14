@@ -1,5 +1,6 @@
 package dev.sinnercosmetics;
 
+import dev.sinnermc.update.SinnerUpdateChecker;
 import dev.sinnerdupeguard.api.DupeGuardService;
 import dev.sinnerdupeguard.api.TokenInfo;
 import net.kyori.adventure.text.Component;
@@ -34,6 +35,10 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        if (getConfig().getDouble("wing-display.behind", 0.45) == 0.45) {
+            getConfig().set("wing-display.behind", 0.3);
+            saveConfig();
+        }
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
             getLogger().severe("Could not create the plugin data folder.");
             getServer().getPluginManager().disablePlugin(this);
@@ -71,6 +76,7 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
         getCommand("sinnercosmetics").setExecutor(command);
         getCommand("sinnercosmetics").setTabCompleter(command);
         Bukkit.getOnlinePlayers().forEach(equipment::applySaved);
+        SinnerUpdateChecker.check(this);
     }
 
     @Override

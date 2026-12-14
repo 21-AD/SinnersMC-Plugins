@@ -21,7 +21,8 @@ gui:
   filler: BLACK_STAINED_GLASS_PANE
 flight:
   enabled: true
+  permission: essentials.fly
 wing-display:
   enabled: true
   height: 1.0
-  behind: 0.45
+  behind: 0.3

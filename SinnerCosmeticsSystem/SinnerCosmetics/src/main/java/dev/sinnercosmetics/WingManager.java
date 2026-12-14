@@ -7,6 +7,7 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
@@ -22,13 +23,14 @@ final class WingManager extends BukkitRunnable {
     private final NamespacedKey previousFlying;
     private final Map<UUID, ItemDisplay> displays = new HashMap<>();
     private final Map<UUID, ItemStack> wingItems = new HashMap<>();
+    private final Map<UUID, PermissionAttachment> flightPermissions = new HashMap<>();
 
     WingManager(SinnerCosmeticsPlugin plugin) {
         this.plugin = plugin;
         flightMarker = new NamespacedKey(plugin, "wing-flight");
         previousFlight = new NamespacedKey(plugin, "previous-allow-flight");
         previousFlying = new NamespacedKey(plugin, "previous-flying");
-        runTaskTimer(plugin, 1L, 2L);
+        runTaskTimer(plugin, 1L, 1L);
     }
 
     void equip(Player player, ItemStack wings) {
@@ -44,12 +46,17 @@ final class WingManager extends BukkitRunnable {
                 data.set(previousFlying, PersistentDataType.BYTE, (byte) (player.isFlying() ? 1 : 0));
                 data.set(flightMarker, PersistentDataType.BYTE, (byte) 1);
             }
+            grantFlightPermission(player);
             player.setAllowFlight(true);
+            player.setFlying(true);
+        } else {
+            removeFlightPermission(player.getUniqueId());
         }
     }
 
     void unequip(Player player) {
         removeDisplay(player.getUniqueId());
+        removeFlightPermission(player.getUniqueId());
         var data = player.getPersistentDataContainer();
         if (data.has(flightMarker, PersistentDataType.BYTE)) {
             boolean allowFlight = data.getOrDefault(previousFlight, PersistentDataType.BYTE, (byte) 0) != 0;
@@ -69,12 +76,30 @@ final class WingManager extends BukkitRunnable {
 
     void removeVisual(Player player) {
         removeDisplay(player.getUniqueId());
+        removeFlightPermission(player.getUniqueId());
+    }
+
+    private void grantFlightPermission(Player player) {
+        String permission = plugin.getConfig().getString("flight.permission", "essentials.fly");
+        if (permission == null || permission.isBlank()) {
+            return;
+        }
+        PermissionAttachment attachment = flightPermissions.computeIfAbsent(
+            player.getUniqueId(), ignored -> player.addAttachment(plugin));
+        attachment.setPermission(permission, true);
+    }
+
+    private void removeFlightPermission(UUID playerId) {
+        PermissionAttachment attachment = flightPermissions.remove(playerId);
+        if (attachment != null) {
+            attachment.remove();
+        }
     }
 
     private void spawnDisplay(Player player, ItemStack wings) {
         ItemDisplay display = player.getWorld().spawn(displayLocation(player), ItemDisplay.class, entity -> {
             entity.setItemStack(wings.clone());
-            entity.setBillboard(Display.Billboard.CENTER);
+            entity.setBillboard(Display.Billboard.FIXED);
             entity.setGravity(false);
             entity.setInvulnerable(true);
             entity.setPersistent(false);
@@ -84,15 +109,18 @@ final class WingManager extends BukkitRunnable {
     }
 
     private Location displayLocation(Player player) {
-        Vector direction = player.getLocation().getDirection().setY(0);
+        Location location = player.getLocation();
+        location.setYaw(player.getYaw());
+        location.setPitch(0);
+        Vector direction = location.getDirection().setY(0);
         if (direction.lengthSquared() < 0.0001) {
             direction = new Vector(0, 0, 1);
         } else {
             direction.normalize();
         }
-        double behind = plugin.getConfig().getDouble("wing-display.behind", 0.45);
+        double behind = plugin.getConfig().getDouble("wing-display.behind", 0.3);
         double height = plugin.getConfig().getDouble("wing-display.height", 1.0);
-        return player.getLocation().add(direction.multiply(-behind)).add(0, height, 0);
+        return location.add(direction.multiply(-behind)).add(0, height, 0);
     }
 
     private void removeDisplay(UUID playerId) {

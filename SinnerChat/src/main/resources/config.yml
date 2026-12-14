@@ -38,7 +38,7 @@ chat-colors:
     cost-coins: 75
   # Add future animated colors here. Set gif to the matching GIF filename without ".gif".
   # Usage: color uses the average visible color; Usage: gif shows a spatial pattern.
-  # Spatial mode supports at most two chat-color entries in one resource pack.
+  # Spatial mode supports up to ten chat-color entries; more entries reduce quality.
   # For Usage: gif, background.enabled fills transparent pixels with background.color.
   # Otherwise transparent pixels make the corresponding text invisible.
 

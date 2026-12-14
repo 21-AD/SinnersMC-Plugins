@@ -46,13 +46,13 @@ Use Java 25 and Gradle 9.2.1 or newer:
 gradle build
 ```
 
-The versioned JAR is written to `build/libs/SinnerCred-0.1.0.jar`. Run the tests with:
+The versioned JAR is written to `build/libs/SinnerCred-<version>.jar`. Run the tests with:
 
 ```shell
 gradle test
 ```
 
-The GitHub Actions SinnerCred workflow builds and publishes `SinnerCred/Update/SinnerCred.jar`, then announces it on Discord using the repository Actions secret `DISCORD_WEBHOOK_URL`. If the secret is missing, the workflow warns and skips the announcement. The workflow can also be run manually from GitHub Actions.
+Each successful GitHub update build advances the minor version by `0.1.0`, publishes `SinnerCred/Update/SinnerCred.jar` and `SinnerCred/Update/version.txt`, and announces that version on Discord using the repository Actions secret `DISCORD_WEBHOOK_URL`. If the secret is missing, the workflow warns and skips the announcement. On startup, SinnerCred checks its GitHub version manifest and logs when a newer version is available. The workflow can also be run manually from GitHub Actions.
 
 Build the BungeeCord companion separately from the repository root with `gradle -p SinnerCredProxy build`. Its JAR is written to `SinnerCredProxy/build/libs/SinnerCredProxy-0.1.0.jar`; the proxy workflow publishes `SinnerCredProxy/Update/SinnerCredProxy.jar`. It targets the current BungeeCord 26.1 API and is compiled for Java 17-compatible runtimes.
 
