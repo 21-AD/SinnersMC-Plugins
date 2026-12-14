@@ -1,6 +1,7 @@
 package dev.sinnercosmetics;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -10,10 +11,11 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 final class CosmeticsCommand implements CommandExecutor, TabCompleter {
     private final SinnerCosmeticsPlugin plugin;
@@ -27,7 +29,7 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage(Component.text("Use /" + label + " <menu|redeem|ticket|trade|equip|unequip|import|add>"));
+            sendHelp(sender, label);
             return true;
         }
         try {
@@ -40,13 +42,37 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
                 case "unequip" -> unequip(sender, args);
                 case "import" -> importPack(sender, args);
                 case "add" -> add(sender, args);
-                default -> sender.sendMessage(Component.text("Unknown action. Use /" + label + " <menu|redeem|ticket|trade|equip|unequip|import|add>"));
+                default -> {
+                    sender.sendMessage(Component.text("Unknown cosmetics action.", NamedTextColor.RED));
+                    sendHelp(sender, label);
+                }
             }
         } catch (SQLException | IOException | RuntimeException exception) {
             plugin.getLogger().severe("Cosmetics command failed: " + exception.getMessage());
             sender.sendMessage(Component.text("That cosmetics operation failed. Check the server log."));
         }
         return true;
+    }
+
+    private void sendHelp(CommandSender sender, String label) {
+        sender.sendMessage(Component.text("SinnerCosmetics commands", NamedTextColor.LIGHT_PURPLE));
+        sendHelpLine(sender, "/" + label + " menu", "Open the cosmetics selection menu.");
+        sendHelpLine(sender, "/" + label + " redeem", "Redeem the ticket in your main hand.");
+        sendHelpLine(sender, "/" + label + " equip <cosmetic-id>", "Equip one of your unlocked cosmetics.");
+        sendHelpLine(sender, "/" + label + " trade <cosmetic-id>", "Trade a cosmetic configured as tradeable.");
+        sendHelpLine(sender, "/" + label + " unequip <slot>", "Remove a cosmetic from an equipment slot.");
+        if (sender.hasPermission("sinnercosmetics.admin")) {
+            sendHelpLine(sender, "/" + label + " ticket <player> <cosmetic-id>", "Give a player a cosmetic ticket.");
+            sendHelpLine(sender, "/" + label + " import <file.zip|all>", "Import an ItemsAdder ZIP pack.");
+            sendHelpLine(sender, "/" + label + " add <id> <category> <subsection> <slot> <ecoitem-id> [tradeable]",
+                "Add a cosmetic to the catalog.");
+        }
+        sender.sendMessage(Component.text("Tip: Press Tab to view and cycle through available options.", NamedTextColor.GRAY));
+    }
+
+    private static void sendHelpLine(CommandSender sender, String syntax, String description) {
+        sender.sendMessage(Component.text(syntax, NamedTextColor.YELLOW)
+            .append(Component.text(" - " + description, NamedTextColor.GRAY)));
     }
 
     private void menu(CommandSender sender) {
@@ -244,33 +270,100 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            return List.of("menu", "redeem", "ticket", "trade", "equip", "unequip", "import", "add").stream()
-                .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+            List<String> actions = new java.util.ArrayList<>(List.of("menu", "redeem", "trade", "equip", "unequip"));
+            if (sender.hasPermission("sinnercosmetics.admin")) {
+                actions.addAll(List.of("ticket", "import", "add"));
+            }
+            return matching(actions, args[0]);
         }
-        if (args.length == 2 && List.of("trade", "equip").contains(args[0].toLowerCase(Locale.ROOT))) {
-            return plugin.catalog().all().stream().map(CosmeticDefinition::id)
-                .filter(value -> value.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        String action = args[0].toLowerCase(Locale.ROOT);
+        if ("equip".equals(action) && args.length == 2) {
+            return matching(plugin.catalog().all().stream()
+                .filter(definition -> definition.category() != CosmeticDefinition.Category.FUTURE_ITEMS)
+                .map(CosmeticDefinition::id).toList(), args[1]);
         }
-        if (args.length == 2 && "unequip".equalsIgnoreCase(args[0])) {
-            return List.of("head", "chest", "legs", "feet", "hand", "off_hand", "wings").stream()
-                .filter(value -> value.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        if ("trade".equals(action) && args.length == 2) {
+            return matching(plugin.catalog().all().stream().filter(CosmeticDefinition::tradeable)
+                .map(CosmeticDefinition::id).toList(), args[1]);
         }
-        if (args.length == 2 && "ticket".equalsIgnoreCase(args[0])) {
-            return Bukkit.getOnlinePlayers().stream().map(Player::getName)
-                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        if ("unequip".equals(action) && args.length == 2) {
+            return matching(List.of("head", "chest", "legs", "feet", "hand", "off_hand", "wings"), args[1]);
         }
-        if (args.length == 3 && "ticket".equalsIgnoreCase(args[0])) {
-            return plugin.catalog().all().stream().map(CosmeticDefinition::id)
-                .filter(value -> value.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+        if ("ticket".equals(action) && sender.hasPermission("sinnercosmetics.admin")) {
+            if (args.length == 2) {
+                return matching(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
+            }
+            if (args.length == 3) {
+                return matching(redeemableCosmetics(), args[2]);
+            }
         }
-        if (args.length == 3 && "add".equalsIgnoreCase(args[0])) {
-            return List.of("ARMOR", "TOOLS", "WINGS", "FUTURE_ITEMS").stream()
-                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+        if ("import".equals(action) && sender.hasPermission("sinnercosmetics.admin") && args.length == 2) {
+            return importSuggestions(args[1]);
         }
-        if (args.length == 5 && "add".equalsIgnoreCase(args[0])) {
-            return List.of("HEAD", "CHEST", "LEGS", "FEET", "HAND", "OFF_HAND", "WINGS", "NONE").stream()
-                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(args[4].toLowerCase(Locale.ROOT))).toList();
+        if ("add".equals(action) && sender.hasPermission("sinnercosmetics.admin")) {
+            if (args.length == 3) {
+                return matching(List.of("ARMOR", "TOOLS", "WINGS", "FUTURE_ITEMS"), args[2]);
+            }
+            if (args.length == 4) {
+                CosmeticDefinition.Category category = parseCategory(args[2]);
+                return category == null ? List.of() : matching(plugin.catalog().subsections(category), args[3]);
+            }
+            if (args.length == 5) {
+                CosmeticDefinition.Category category = parseCategory(args[2]);
+                return category == null ? List.of() : matching(slotsFor(category), args[4]);
+            }
+            if (args.length == 7) {
+                return matching(List.of("true", "false"), args[6]);
+            }
         }
-        return new ArrayList<>();
+        return List.of();
+    }
+
+    private List<String> redeemableCosmetics() {
+        return plugin.catalog().all().stream()
+            .filter(definition -> definition.category() != CosmeticDefinition.Category.FUTURE_ITEMS)
+            .map(CosmeticDefinition::id)
+            .toList();
+    }
+
+    private List<String> importSuggestions(String prefix) {
+        var imports = plugin.getDataFolder().toPath().resolve("imports");
+        if (!Files.isDirectory(imports)) {
+            return matching(List.of("all"), prefix);
+        }
+        try (Stream<java.nio.file.Path> files = Files.list(imports)) {
+            return matching(Stream.concat(Stream.of("all"), files
+                .filter(Files::isRegularFile)
+                .map(path -> path.getFileName().toString())
+                .filter(name -> name.toLowerCase(Locale.ROOT).endsWith(".zip")))
+                .toList(), prefix);
+        } catch (IOException exception) {
+            plugin.getLogger().warning("Could not list cosmetics import files for tab completion: " + exception.getMessage());
+            return matching(List.of("all"), prefix);
+        }
+    }
+
+    private static CosmeticDefinition.Category parseCategory(String value) {
+        try {
+            return CosmeticDefinition.parseCategory(value);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private static List<String> slotsFor(CosmeticDefinition.Category category) {
+        return switch (category) {
+            case ARMOR -> List.of("HEAD", "CHEST", "LEGS", "FEET");
+            case TOOLS -> List.of("HAND", "OFF_HAND");
+            case WINGS -> List.of("WINGS");
+            case FUTURE_ITEMS -> List.of("NONE");
+        };
+    }
+
+    private static List<String> matching(List<String> values, String prefix) {
+        String normalizedPrefix = prefix.toLowerCase(Locale.ROOT);
+        return values.stream()
+            .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(normalizedPrefix))
+            .toList();
     }
 }
