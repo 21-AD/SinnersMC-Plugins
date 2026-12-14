@@ -1,0 +1,5 @@
+name: SinnerCredProxy
+main: dev.sinnercred.proxy.SinnerCredProxyPlugin
+version: '${version}'
+author: 21-AD
+description: Network economy commands for SinnerCred on BungeeCord proxies.

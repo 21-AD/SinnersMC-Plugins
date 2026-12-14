@@ -2,12 +2,13 @@
 
 SinnerCred is a Paper economy plugin with separate **Credits** and **Coins** balances. Credits can be withdrawn as physical tokens.
 
-SinnerCred supports proxy networks by running on each Paper backend and sharing a MySQL database. It is not a BungeeCord/Waterfall proxy plugin.
+For BungeeCord networks, install SinnerCred on each Paper backend and the separate SinnerCredProxy companion on the proxy. The backend plugin handles inventories and physical tokens; the companion provides proxy-side network economy commands. Both use the same MySQL database.
 
 ## Requirements
 
 - Paper 26.3 or compatible.
 - Java 25.
+- BungeeCord 26.1 API-compatible proxy and Java 17+ when using SinnerCredProxy.
 - Vault is optional. When installed, SinnerCred registers Credits and Coins providers.
 - BetterGUI is optional and enables the economy menu.
 - PlaceholderAPI is an optional soft dependency, but SinnerCred currently provides no PlaceholderAPI placeholders.
@@ -15,10 +16,27 @@ SinnerCred supports proxy networks by running on each Paper backend and sharing 
 ## Install
 
 1. Build the plugin (see below), or obtain a built SinnerCred JAR.
-2. Put the JAR in each Paper backend server's `plugins` directory. For a network, configure all backends to use the same MySQL database. Do not put this Paper plugin on the BungeeCord/Waterfall proxy.
+2. Put the Paper JAR in each backend server's `plugins` directory. Do not put the Paper JAR on the BungeeCord/Waterfall proxy.
 3. Add Vault for economy integration, BetterGUI for the menu, and SinnerChat if you want to use its colors.
 4. Start or restart the Paper server.
 5. Configure `config.yml`, `ChatMessages.yml`, and `Commands.yml` in `plugins/SinnerCred`. Reload messages with `/sinnercred reload`; restart after changing commands or database settings. Paper downloads the JDBC libraries specified in the plugin metadata on first use.
+
+### BungeeCord proxy companion
+
+For proxy-side economy commands, build or download the separate [SinnerCredProxy JAR](../SinnerCredProxy/Update/SinnerCredProxy.jar) and install it in the BungeeCord proxy's `plugins` directory. Keep the Paper SinnerCred JAR installed on every backend; SinnerCredProxy does not create, redeem, restore, or inspect physical tokens, and it does not replace Vault or backend integrations.
+
+Set the proxy's `plugins/SinnerCredProxy/config.yml` MySQL host, database, username, password, and SSL mode to the same values used on every Paper backend. The database must already have been initialized by SinnerCred on a Paper server. SQLite is not supported by the proxy companion. The proxy commands run database work asynchronously and share SinnerCred's MySQL advisory lock, so balance updates remain coordinated with backend operations.
+
+The proxy command root defaults to `/sinnercredproxy` (alias `/scp`) so it does not capture `/sinnercred` or `/credits`; those remain available on Paper for inventory and token actions. Proxy commands:
+
+| Command | Description |
+| --- | --- |
+| `/sinnercredproxy balance` | Show your network-wide Credits and Coins balances. |
+| `/sinnercredproxy balance <online-player>` | Show another online player's balances; requires `sinnercred.admin`. |
+| `/sinnercredproxy pay <credits\|coins> <online-player> <amount>` | Pay a player connected to any backend on this proxy. |
+| `/sinnercredproxy admin <add\|set\|take> <credits\|coins> <online-player> <amount>` | Adjust an online player's network balance; requires `sinnercred.admin`. |
+
+Proxy staff permissions must be granted by the proxy's permission plugin. The proxy admin command only targets players online somewhere on the proxy. It updates the shared balances directly and does not fire Paper-only `CreditPurchaseEvent` events. Backend `/sinnercred pay` remains same-server only; use the proxy command for cross-server payments.
 
 ## Build
 
@@ -35,6 +53,8 @@ gradle test
 ```
 
 The GitHub Actions SinnerCred workflow builds and publishes `SinnerCred/Update/SinnerCred.jar`, then announces it on Discord using the repository Actions secret `DISCORD_WEBHOOK_URL`. If the secret is missing, the workflow warns and skips the announcement. The workflow can also be run manually from GitHub Actions.
+
+Build the BungeeCord companion separately from the repository root with `gradle -p SinnerCredProxy build`. Its JAR is written to `SinnerCredProxy/build/libs/SinnerCredProxy-0.1.0.jar`; the proxy workflow publishes `SinnerCredProxy/Update/SinnerCredProxy.jar`. It targets the current BungeeCord 26.1 API and is compiled for Java 17-compatible runtimes.
 
 For a combined isolated-server smoke check, see [runtime-check](../runtime-check/README.md). It requires acceptance of the Minecraft EULA and does not install optional integrations.
 
@@ -92,7 +112,7 @@ All commands in this section require `sinnercred.admin`.
 
 Credit administration can target an offline player if the server knows their name. Coin administration requires the target to be online. Payments must be positive, finite, and have no more fractional digits than configured. Other balance changes must be finite and positive except that a balance can be set to zero.
 
-Payments require both players to be online and do not use Vault. A payment is rejected if the balances cannot be saved together.
+Payments require both players to be online and do not use Vault. The Paper command requires both players on the same backend; the optional proxy companion supports payments between players connected to different backends on that proxy. A payment is rejected if the balances cannot be saved together.
 
 ## Permissions
 
@@ -123,7 +143,7 @@ Token IDs in staff messages are shown as clickable 8-character prefixes. Hover t
 
 ### Database
 
-`database.type: sqlite` is the default and creates `plugins/SinnerCred/sinnercred.db`; SQLite is for a single server only. For a proxy network, install SinnerCred on every Paper backend, set `database.type: mysql` on each one, and use the same MySQL host, port, database, and credentials everywhere. Each backend keeps its own `database-identity.yml`, but the identity must point to the same shared database.
+`database.type: sqlite` is the default and creates `plugins/SinnerCred/sinnercred.db`; SQLite is for a single server only. For a proxy network, install SinnerCred on every Paper backend, set `database.type: mysql` on each one, and use the same MySQL host, port, database, and credentials everywhere. If using SinnerCredProxy, copy those MySQL settings to the proxy companion config too. Each backend keeps its own `database-identity.yml`, but the identity must point to the same shared database.
 
 For example, set the following on every backend, replacing the host and credentials with your own:
 
@@ -139,7 +159,7 @@ database:
     ssl-mode: REQUIRED
 ```
 
-Shared balance and token changes are serialized through MySQL, and balance/token reads use current database state. This prevents a second backend from overwriting newer balances and ensures a token can only be redeemed once across the network. MySQL tables must use InnoDB. The account must be able to create and modify tables. `ssl-mode` defaults to `REQUIRED`; `VERIFY_IDENTITY` also checks the server certificate and hostname. Only use `DISABLED` for a trusted local connection. Protect the config file because it contains the password.
+Shared balance and token changes are serialized through MySQL, and balance/token reads use current database state. This prevents a second backend from overwriting newer balances and ensures a token can only be redeemed once across the network. The optional SinnerCredProxy companion uses the same lock for network balance commands. MySQL tables must use InnoDB. The account must be able to create and modify tables. `ssl-mode` defaults to `REQUIRED`; `VERIFY_IDENTITY` also checks the server certificate and hostname. Only use `DISABLED` for a trusted local connection. Protect the config files because they contain the password.
 
 Before upgrading, back up `balances.yml` and `credit-items.yml`. On first startup, they are imported in one database transaction; the original files are retained and are not updated afterward. Balances, token records, location history, incidents and votes are then stored in the database. Token issuance and redemption update the balance and token record together. Database failures stop or reject transactions rather than minting or redeeming without a saved record.
 
