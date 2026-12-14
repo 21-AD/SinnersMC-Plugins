@@ -13,11 +13,13 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 final class WingManager extends BukkitRunnable {
     private final SinnerCosmeticsPlugin plugin;
+    private final WingDisplayMode displayMode;
     private final NamespacedKey flightMarker;
     private final NamespacedKey previousFlight;
     private final NamespacedKey previousFlying;
@@ -27,6 +29,18 @@ final class WingManager extends BukkitRunnable {
 
     WingManager(SinnerCosmeticsPlugin plugin) {
         this.plugin = plugin;
+        String configuredMode = plugin.getConfig().getString("wing-display.mode", "DISPLAYED");
+        WingDisplayMode parsedMode;
+        try {
+            parsedMode = WingDisplayMode.valueOf(configuredMode == null
+                ? ""
+                : configuredMode.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            plugin.getLogger().warning("Invalid wing-display.mode '" + configuredMode
+                + "'; using DISPLAYED. Choose LAYERED or DISPLAYED.");
+            parsedMode = WingDisplayMode.DISPLAYED;
+        }
+        displayMode = parsedMode;
         flightMarker = new NamespacedKey(plugin, "wing-flight");
         previousFlight = new NamespacedKey(plugin, "previous-allow-flight");
         previousFlying = new NamespacedKey(plugin, "previous-flying");
@@ -100,6 +114,7 @@ final class WingManager extends BukkitRunnable {
         ItemDisplay display = player.getWorld().spawn(displayLocation(player), ItemDisplay.class, entity -> {
             entity.setItemStack(wings.clone());
             entity.setBillboard(Display.Billboard.FIXED);
+            entity.setTeleportDuration(2);
             entity.setGravity(false);
             entity.setInvulnerable(true);
             entity.setPersistent(false);
@@ -110,7 +125,7 @@ final class WingManager extends BukkitRunnable {
 
     private Location displayLocation(Player player) {
         Location location = player.getLocation();
-        location.setYaw(player.getYaw());
+        location.setYaw(player.getBodyYaw());
         location.setPitch(0);
         Vector direction = location.getDirection().setY(0);
         if (direction.lengthSquared() < 0.0001) {
@@ -118,9 +133,18 @@ final class WingManager extends BukkitRunnable {
         } else {
             direction.normalize();
         }
-        double behind = plugin.getConfig().getDouble("wing-display.behind", 0.3);
+        String behindPath = displayMode == WingDisplayMode.LAYERED
+            ? "wing-display.layered.behind"
+            : "wing-display.behind";
+        double defaultBehind = displayMode == WingDisplayMode.LAYERED ? 0.22 : 0.3;
+        double behind = plugin.getConfig().getDouble(behindPath, defaultBehind);
         double height = plugin.getConfig().getDouble("wing-display.height", 1.0);
         return location.add(direction.multiply(-behind)).add(0, height, 0);
+    }
+
+    private enum WingDisplayMode {
+        LAYERED,
+        DISPLAYED
     }
 
     private void removeDisplay(UUID playerId) {

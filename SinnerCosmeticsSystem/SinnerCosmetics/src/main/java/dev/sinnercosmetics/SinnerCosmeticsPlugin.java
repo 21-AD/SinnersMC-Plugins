@@ -35,8 +35,20 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        boolean configUpdated = false;
         if (getConfig().getDouble("wing-display.behind", 0.45) == 0.45) {
             getConfig().set("wing-display.behind", 0.3);
+            configUpdated = true;
+        }
+        if (!getConfig().contains("wing-display.mode", true)) {
+            getConfig().set("wing-display.mode", "DISPLAYED");
+            configUpdated = true;
+        }
+        if (!getConfig().contains("wing-display.layered.behind", true)) {
+            getConfig().set("wing-display.layered.behind", 0.22);
+            configUpdated = true;
+        }
+        if (configUpdated) {
             saveConfig();
         }
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {

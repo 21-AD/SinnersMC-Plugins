@@ -24,5 +24,8 @@ flight:
   permission: essentials.fly
 wing-display:
   enabled: true
+  mode: DISPLAYED
   height: 1.0
   behind: 0.3
+  layered:
+    behind: 0.22
