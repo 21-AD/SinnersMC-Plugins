@@ -44,6 +44,10 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
             getConfig().set("wing-display.mode", "DISPLAYED");
             configUpdated = true;
         }
+        if (!getConfig().contains("wing-display.follow-mode", true)) {
+            getConfig().set("wing-display.follow-mode", "TELEPORT");
+            configUpdated = true;
+        }
         if (!getConfig().contains("wing-display.layered.behind", true)) {
             getConfig().set("wing-display.layered.behind", 0.22);
             configUpdated = true;

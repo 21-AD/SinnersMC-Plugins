@@ -25,6 +25,7 @@ flight:
 wing-display:
   enabled: true
   mode: DISPLAYED
+  follow-mode: TELEPORT
   height: 1.0
   behind: 0.3
   layered:
