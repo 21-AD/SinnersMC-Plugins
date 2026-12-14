@@ -113,7 +113,7 @@ The source ZIPs and EcoItems JAR are not included in this repository. Custom res
 - `/sinnercosmetics trade <cosmetic-id>` returns a new ticket for an owned skin configured with `tradeable: true`. The ownership is removed, so that skin becomes Locked again until its ticket is redeemed. Inventory overflow drops the ticket safely.
 - `/sinnercosmetics equip <cosmetic-id>` and `/sinnercosmetics unequip <slot>` are also available.
 
-Armor/tool skins overlay only the item's model components. The existing item stack, enchantments, and other metadata are preserved and restored when the skin is changed or removed. Wings use a separate equipment slot and a Paper `ItemDisplay`; flight is enabled only while wings are equipped and the player's prior flight state is restored on unequip or plugin shutdown.
+Armor/tool skins overlay only the item's model components. The existing item stack, enchantments, and other metadata are preserved and restored when the skin is changed or removed. Wings use a separate equipment slot and a Paper `ItemDisplay` aligned to the player's body yaw, kept close to the back, and updated every tick; `wing-display.behind` controls its offset. Looking around does not rotate the wings with the camera. Flight starts when wings are equipped and the player's prior flight state is restored on unequip or plugin shutdown. The configurable `flight.permission` (default `essentials.fly`) is granted temporarily while wings are equipped via Bukkit's permission system, so LuckPerms can evaluate it without changing persistent user or group permissions. Set it to an empty string to disable this permission grant.
 
 ## Verification
 

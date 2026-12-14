@@ -34,6 +34,10 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        if (getConfig().getDouble("wing-display.behind", 0.45) == 0.45) {
+            getConfig().set("wing-display.behind", 0.3);
+            saveConfig();
+        }
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
             getLogger().severe("Could not create the plugin data folder.");
             getServer().getPluginManager().disablePlugin(this);
