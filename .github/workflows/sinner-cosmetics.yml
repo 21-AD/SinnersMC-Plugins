@@ -75,3 +75,54 @@ jobs:
             -m "[SinnerCosmetics-UPDATE] Cosmetics v${{ steps.artifacts.outputs.cosmetics_version }}, AntiDupe v${{ steps.artifacts.outputs.antidupe_version }}" \
             -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           git push
+
+      - name: Announce updates on Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          COSMETICS_VERSION: ${{ steps.artifacts.outputs.cosmetics_version }}
+          ANTIDUPE_VERSION: ${{ steps.artifacts.outputs.antidupe_version }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "::warning::DISCORD_WEBHOOK_URL is not configured; Discord announcement skipped."
+            exit 0
+          fi
+          cosmetics_url="https://github.com/${REPOSITORY}/blob/${BRANCH_NAME}/SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar"
+          antidupe_url="https://github.com/${REPOSITORY}/blob/${BRANCH_NAME}/SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar"
+          payload="$(jq -n \
+            --arg cosmetics_version "$COSMETICS_VERSION" \
+            --arg antidupe_version "$ANTIDUPE_VERSION" \
+            --arg cosmetics_url "$cosmetics_url" \
+            --arg antidupe_url "$antidupe_url" \
+            '{
+              embeds: [{
+                title: ("SinnerCosmetics " + $cosmetics_version + " and SinnerAntiDupe " + $antidupe_version + " are available!"),
+                description: "The latest Paper plugin updates are ready.",
+                color: 16753920,
+                fields: [
+                  {
+                    name: "SinnerCosmetics",
+                    value: "[Download SinnerCosmetics.jar](\($cosmetics_url))",
+                    inline: true
+                  },
+                  {
+                    name: "SinnerAntiDupe",
+                    value: "[Download SinnerAntiDupe.jar](\($antidupe_url))",
+                    inline: true
+                  },
+                  {
+                    name: "Installation",
+                    value: "Install both JARs on each Paper backend. SinnerCosmetics requires SinnerAntiDupe.",
+                    inline: false
+                  }
+                ],
+                footer: {text: "SinnersMC Plugins"}
+              }]
+            }')"
+          curl --fail-with-body --silent --show-error \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            "$DISCORD_WEBHOOK_URL"
