@@ -118,3 +118,8 @@ Armor/tool skins overlay only the item's model components. The existing item sta
 ## Verification
 
 Run `.\gradlew.bat build` from this directory. Tests cover one-use/idempotent token consumption, duplicate keep-vote copy counts and reopened cases, cosmetic trade locking/persistence, catalog validation, and safe ZIP extraction. A live EcoItems migration, resource-pack rendering, and multi-backend MySQL test still require a configured Paper test server.
+
+The GitHub Actions workflow builds and tests both plugins on pushes to the `SinnerCosmetics` branch and publishes stable JARs:
+
+- [SinnerCosmetics.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar)
+- [SinnerAntiDupe.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar)
