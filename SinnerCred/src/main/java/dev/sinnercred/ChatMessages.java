@@ -1,6 +1,8 @@
 package dev.sinnercred;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.command.CommandSender;
@@ -24,7 +26,9 @@ final class ChatMessages {
         "case-confirmed", "case-confirmed-player", "case-not-found", "case-dismissed",
         "case-dismiss-usage", "case-usage", "infraction-usage", "infraction-count",
         "infraction-entry", "vote-start", "vote-entry", "vote-none", "vote-usage",
-        "vote-accepted", "vote-rejected", "vote-result", "token-history-entry"
+        "vote-accepted", "vote-rejected", "vote-result", "token-history-entry",
+        "consumed-token-detected", "consumed-token-player", "consumed-token-blocked", "cleanup-disabled", "cleanup-usage",
+        "cleanup-not-consumed", "cleanup-complete"
     };
     private final SinnerCredPlugin plugin;
     private YamlConfiguration messages;
@@ -100,8 +104,45 @@ final class ChatMessages {
 
     private Component render(String template, String... replacements) {
         String format = messages.getString("format", "legacy");
-        return format(format.equalsIgnoreCase("sinnerchat") ? plugin.chatColors().expand(template) : template,
-            format, replacements);
+        Component result = format.equalsIgnoreCase("sinnerchat")
+            ? MINI.deserialize(plugin.chatColors().expand(template))
+            : LEGACY.deserialize(template);
+        if (replacements.length % 2 != 0) {
+            throw new IllegalArgumentException("Message replacements must be key/value pairs");
+        }
+        for (int i = 0; i < replacements.length; i += 2) {
+            String placeholder = "{" + replacements[i] + "}";
+            Component value = replacements[i].equals("token")
+                ? tokenLink(replacements[i + 1])
+                : Component.text(replacements[i + 1]);
+            result = result.replaceText(builder -> builder.matchLiteral(placeholder).replacement(value));
+        }
+        return result;
+    }
+
+    private Component tokenLink(String token) {
+        String lookup = plugin.commands().mainAlias("lookup");
+        String root = plugin.commands().mainLabel();
+        if (lookup == null) {
+            lookup = plugin.commands().creditAlias("lookup");
+            root = plugin.commands().creditLabel();
+        }
+        String command = lookup == null ? null : "/" + root + " " + lookup + " " + token;
+        return tokenLink(token, command);
+    }
+
+    static Component tokenLink(String token, String command) {
+        try {
+            java.util.UUID.fromString(token);
+        } catch (IllegalArgumentException exception) {
+            return Component.text(token);
+        }
+        if (command == null) {
+            return Component.text(token);
+        }
+        return Component.text(token.substring(0, 8))
+            .clickEvent(ClickEvent.runCommand(command))
+            .hoverEvent(HoverEvent.showText(Component.text(token)));
     }
 
     static Component format(String template, String format, String... replacements) {

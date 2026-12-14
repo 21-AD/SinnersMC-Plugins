@@ -79,7 +79,7 @@ class DuplicateScanTest {
             scan.setAccessible(true);
             scan.invoke(plugin);
         }
-        verify(monitor).observe(eq(id), contains("2 at Owner"), eq(Set.of(owner)));
+        verify(monitor).observe(eq(id), contains("2 at Owner"), eq(Set.of(owner)), eq(2));
         verify(single).setAmount(1);
         verify(inventory).setItem(0, single);
         verify(monitor).finishScan(Set.of(id));

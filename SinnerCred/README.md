@@ -2,6 +2,8 @@
 
 SinnerCred is a Paper economy plugin with separate **Credits** and **Coins** balances. Credits can be withdrawn as physical tokens.
 
+SinnerCred supports proxy networks by running on each Paper backend and sharing a MySQL database. It is not a BungeeCord/Waterfall proxy plugin.
+
 ## Requirements
 
 - Paper 26.3 or compatible.
@@ -13,9 +15,10 @@ SinnerCred is a Paper economy plugin with separate **Credits** and **Coins** bal
 ## Install
 
 1. Build the plugin (see below), or obtain a built SinnerCred JAR.
-2. Put the JAR in the server's `plugins` directory. Add Vault for economy integration, BetterGUI for the menu, and SinnerChat if you want to use its colors.
-3. Start or restart the Paper server.
-4. Configure `config.yml`, `ChatMessages.yml`, and `Commands.yml` in `plugins/SinnerCred`. Reload messages with `/sinnercred reload`; restart after changing commands or database settings. Paper downloads the JDBC libraries specified in the plugin metadata on first use.
+2. Put the JAR in each Paper backend server's `plugins` directory. For a network, configure all backends to use the same MySQL database. Do not put this Paper plugin on the BungeeCord/Waterfall proxy.
+3. Add Vault for economy integration, BetterGUI for the menu, and SinnerChat if you want to use its colors.
+4. Start or restart the Paper server.
+5. Configure `config.yml`, `ChatMessages.yml`, and `Commands.yml` in `plugins/SinnerCred`. Reload messages with `/sinnercred reload`; restart after changing commands or database settings. Paper downloads the JDBC libraries specified in the plugin metadata on first use.
 
 ## Build
 
@@ -40,10 +43,10 @@ For a combined isolated-server smoke check, see [runtime-check](../runtime-check
 - **Credits** and **Coins** are independent balances.
 - Players can check their balances with `/sinnercred balance` or `/credits balance`.
 - Withdrawing Credits creates a physical token. Right-click a valid token while holding it in your main hand to redeem it. Left-clicks and off-hand clicks do not redeem tokens.
-- A token can only be redeemed while its record is active. Redeeming marks it as redeemed; redeemed tokens cannot be restored.
+- A token can only be redeemed while its record is active. Redeeming removes the held item and marks its record `CONSUMED`; consumed tokens cannot be redeemed or restored.
 - If a token does not fit in the recipient's inventory, it drops nearby.
-- The plugin scans for duplicate credit-token items every 30 seconds and tracks token history in its database. It records a case before removing extra visible copies, keeping one copy. A stack containing multiple copies is also detected.
-- Scans cover online players' inventories and ender chests, inventories in loaded chunks, dropped items and item frames. Offline inventories, unloaded chunks and items nested inside containers such as shulker boxes are not scanned until visible through a supported location. A second attempt to redeem an already-redeemed token is also recorded for review.
+- The plugin scans for duplicate credit-token items every 30 seconds and tracks token history in its database. It records the total copies before removing extra visible copies, keeping one. A stack containing multiple copies is also detected. If an active duplicate case ends with a community `keep` vote, the surviving token's value is updated to its original value multiplied by the number of copies observed.
+- Scans cover online players' inventories and ender chests, inventories in loaded chunks, dropped items and item frames. Offline inventories, unloaded chunks and items nested inside containers such as shulker boxes are not scanned until visible through a supported location. A remaining copy of a consumed token is reported to staff; staff can remove the copies, or a holder can keep one as an unusable souvenir.
 
 ## Commands
 
@@ -60,6 +63,7 @@ These are defaults; roots, aliases, and subcommand labels can be changed in `Com
 | `/sinnercred withdraw <amount>` or `/credits withdraw <amount>` (`take-item`) | Withdraw Credits as a token. Player-only. |
 | `/sinnercred inspect [<token>]` or `/credits inspect [<token>]` | Inspect the held token when no token is supplied, or inspect a token record by ID. |
 | `/sinnercred lookup <token>` or `/credits lookup <token>` (`info`) | Show the token's tracking history. Requires `sinnercred.lookup`. |
+| `/sinnercred cleanup <token> <remove\|keep>` | Confirm removal of visible consumed copies (staff), or keep them marked `CONSUMED` (staff or a holder with that token). The subcommand label is configurable. |
 | `/sinnercred votes` | List open community votes. |
 | `/sinnercred vote <vote-id> <ban\|keep>` | Vote once; the accused player cannot vote on their own case. |
 
@@ -96,7 +100,7 @@ Payments require both players to be online and do not use Vault. A payment is re
 | --- | --- | --- |
 | `sinnercred.use` | Everyone | Use player economy commands. |
 | `sinnercred.admin` | Operators | Change balances, restore tokens, and reload configuration. |
-| `sinnercred.lookup` | Nobody | View credit-token history with `lookup`. |
+| `sinnercred.lookup` | Nobody | View credit-token history with `lookup`; administrators can also use it. |
 
 ## Configuration
 
@@ -112,24 +116,54 @@ The default configuration is copied to `plugins/SinnerCred/config.yml`.
 | `credit-item.material` | `PAPER` | Material used for credit tokens. |
 | `credit-item.custom-name` | `&6&lCredit Token` | Display name for credit tokens; legacy `&` color codes are supported. |
 | `credit-item.lore` | Owner, amount, status lines | Lore template. Available placeholders: `{owner}`, `{amount}`, `{status}`. Lines containing `{token}` are omitted; the ID is stored in the item's persistent data. Old ID lore is removed when a token is encountered by a scan or its holder joins. |
+| `anti-dupe.consumed-token-cleanup.enabled` | `true` | Enable consumed-copy reporting and cleanup. |
+| `anti-dupe.consumed-token-cleanup.command` | `cleanup` | Set the main-command subcommand label for consumed-token cleanup; requires restart. |
+
+Token IDs in staff messages are shown as clickable 8-character prefixes. Hover to see the full ID; clicking opens the token lookup command when that route is enabled.
 
 ### Database
 
-`database.type: sqlite` is the default and creates `plugins/SinnerCred/sinnercred.db`. For MySQL, set `database.type: mysql` and configure the host, port, existing database, username and password under `database.mysql`. The account must be able to create and modify tables. MySQL tables must use InnoDB. `ssl-mode` defaults to `REQUIRED`; `VERIFY_IDENTITY` also checks the server certificate and hostname. Only use `DISABLED` for a trusted local connection. Protect the config file because it contains the password.
+`database.type: sqlite` is the default and creates `plugins/SinnerCred/sinnercred.db`; SQLite is for a single server only. For a proxy network, install SinnerCred on every Paper backend, set `database.type: mysql` on each one, and use the same MySQL host, port, database, and credentials everywhere. Each backend keeps its own `database-identity.yml`, but the identity must point to the same shared database.
+
+For example, set the following on every backend, replacing the host and credentials with your own:
+
+```yaml
+database:
+  type: mysql
+  mysql:
+    host: mysql.your-network.com
+    port: 3306
+    database: sinnercred
+    username: sinnercred
+    password: "use-a-unique-secret"
+    ssl-mode: REQUIRED
+```
+
+Shared balance and token changes are serialized through MySQL, and balance/token reads use current database state. This prevents a second backend from overwriting newer balances and ensures a token can only be redeemed once across the network. MySQL tables must use InnoDB. The account must be able to create and modify tables. `ssl-mode` defaults to `REQUIRED`; `VERIFY_IDENTITY` also checks the server certificate and hostname. Only use `DISABLED` for a trusted local connection. Protect the config file because it contains the password.
 
 Before upgrading, back up `balances.yml` and `credit-items.yml`. On first startup, they are imported in one database transaction; the original files are retained and are not updated afterward. Balances, token records, location history, incidents and votes are then stored in the database. Token issuance and redemption update the balance and token record together. Database failures stop or reject transactions rather than minting or redeeming without a saved record.
 
 Existing configuration and message files receive the new database, anti-duplication, and message settings without replacing existing values.
 
-Use the database from only one SinnerCred server at a time. Database settings take effect after restart. Changing the selected database is blocked by `database-identity.yml` to prevent accidentally loading stale YAML or an empty database. To move databases, stop the server, back up and migrate **all** SinnerCred tables to the new database, verify them, then update the identity file before restarting. Its `database` value is `sqlite:<filename>` or `mysql:<host>:<port>/<database>`. There is no automatic database-to-database migration.
+Stop every backend before changing database settings or deploying a version that changes the shared database behavior. Older SinnerCred versions hold a MySQL lock for their entire lifetime, so they must all be stopped before the new multi-server version starts. Back up the shared database before upgrading.
+
+If existing backends each have separate SQLite databases or legacy YAML files, stop them and consolidate the desired balances and token records into one MySQL database before starting the network version. SinnerCred does not automatically merge multiple databases. On an empty MySQL database, only the first backend imports its local legacy YAML; later backends load the already initialized shared data.
+
+Database settings take effect after restart. Changing the selected database is blocked by `database-identity.yml` to prevent accidentally loading stale YAML or an empty database. To move databases, stop every backend, back up and migrate **all** SinnerCred tables to the new database, verify them, then update each backend's identity file before restarting. Its `database` value is `sqlite:<filename>` or `mysql:<host>:<port>/<database>`. There is no automatic database-to-database migration.
+
+The duplicate scanner can only inspect inventories and loaded chunks on its own Paper backend. Token status is shared, so a duplicate token cannot be redeemed on a second backend after its first successful redemption, but a copy on another backend may not be reported until that server scans it. Player-to-player `/pay` still requires both players to be online on the same backend; proxy messaging is not included.
 
 ### Duplicate review and voting
 
-A detected copy is evidence, not proof of who created it. The plugin warns observed holders when `anti-dupe.notify-players` is enabled and records the locations; an administrator must investigate and use `confirm` to attribute an infraction. Each case can be confirmed only once. Configure warning text and vote messages in `ChatMessages.yml`.
+A detected copy is evidence, not proof of who created it. The plugin warns observed holders when `anti-dupe.notify-players` is enabled and records the locations and copy count; an administrator must investigate and use `confirm` to attribute an infraction. Each case can be confirmed only once. Token IDs in staff messages are clickable and open `lookup`; staff need `sinnercred.lookup` for that command. Configure warning text and vote messages in `ChatMessages.yml`.
+
+An active duplicate case is kept until no backend reports it for 90 seconds, avoiding one server's scan closing a case another server still observes.
+
+When a consumed token copy remains in a loaded inventory, container, item frame or as a dropped item, staff receive a cleanup command. `/sinnercred cleanup <token> remove` removes visible copies; `/sinnercred cleanup <token> keep` marks them `CONSUMED` so they remain only as souvenirs. Holders can use the configured cleanup subcommand with `keep` while carrying the token. Cleanup is disabled with `anti-dupe.consumed-token-cleanup.enabled: false`; set `.command` to rename the subcommand. Restart after changing its command label or enabling the feature from `false`.
 
 Restoring an active token while its original still exists creates a duplicate and can result in a case; verify the token's location before restoring it.
 
-Under `anti-dupe.punishments`, add console commands at a specific confirmed infraction count; `{player}`, `{uuid}` and `{count}` are replaced. Lists are empty by default. Community voting is disabled by default; enable `anti-dupe.vote.enabled` to start a vote when a confirmed player's count reaches `threshold` (default 3). Set `duration-seconds`, `minimum-votes`, and `ban-reason` as needed. The vote requires a strict majority for a permanent ban; ties and insufficient participation do not ban. `keep` means no ban; duplicate-copy cleanup is not reversed. Votes and ballots survive restarts, and a pending ban is retried. Expired votes are processed on the next 30-second scan. A confirmed case and configured punishment commands are not reversed by a keep vote.
+Under `anti-dupe.punishments`, add console commands at a specific confirmed infraction count; `{player}`, `{uuid}` and `{count}` are replaced. Lists are empty by default. Community voting is disabled by default; enable `anti-dupe.vote.enabled` to start a vote when a confirmed player's count reaches `threshold` (default 3). Set `duration-seconds`, `minimum-votes`, and `ban-reason` as needed. A vote requires a strict majority for a permanent ban; ties and insufficient participation do not ban. A `keep` result updates the surviving active token's value by the number of copies recorded when the case was observed. Votes and ballots survive restarts, and a pending ban is retried. Expired votes are processed on the next 30-second scan. A confirmed case and configured punishment commands are not reversed by a keep vote.
 
 ### ChatMessages.yml
 

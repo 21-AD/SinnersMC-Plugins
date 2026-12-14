@@ -112,14 +112,17 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         try {
             checkDatabaseIdentity();
             database = TokenDatabase.open(getDataFolder(), getConfig());
-            if (database.initialized()) {
-                database.load(coinBalances, creditBalances, creditRecords);
-            } else {
-                loadBalances();
-                loadCreditRecords();
-                database.save(coinBalances, creditBalances, creditRecords);
-                getLogger().info("Imported existing balances and token records into the database.");
-            }
+            database.withExclusiveState(() -> {
+                if (database.initialized()) {
+                    database.load(coinBalances, creditBalances, creditRecords);
+                } else {
+                    loadBalances();
+                    loadCreditRecords();
+                    database.save(coinBalances, creditBalances, creditRecords);
+                    getLogger().info("Imported existing balances and token records into the database.");
+                }
+                return null;
+            });
             saveDatabaseIdentity();
         } catch (SQLException | IOException | InvalidConfigurationException | IllegalStateException exception) {
             getLogger().severe("Unable to initialize SinnerCred database: " + exception.getMessage());
@@ -210,11 +213,22 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     public double getCoinBalance(UUID playerId) {
-        return coinBalances.getOrDefault(playerId, 0.0D);
+        if (database == null) {
+            return coinBalances.getOrDefault(playerId, 0.0D);
+        }
+        try {
+            return database.balance(playerId, false);
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not read coin balance for " + playerId, exception);
+        }
     }
 
     ChatMessages messages() {
         return messages;
+    }
+
+    CommandRegistry commands() {
+        return commands;
     }
 
     SinnerChatColors chatColors() {
@@ -222,7 +236,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     public double getCreditBalance(UUID playerId) {
-        return creditBalances.getOrDefault(playerId, 0.0D);
+        if (database == null) {
+            return creditBalances.getOrDefault(playerId, 0.0D);
+        }
+        try {
+            return database.balance(playerId, true);
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not read credit balance for " + playerId, exception);
+        }
     }
 
     public void setCoinBalance(UUID playerId, double amount) {
@@ -235,6 +256,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         if (!Double.isFinite(amount) || amount < 0.0D) {
             return false;
         }
+        try {
+            return withFreshDatabaseState(() -> trySetCoinBalanceLocked(playerId, amount));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not update coin balance for " + playerId, exception);
+        }
+    }
+
+    private boolean trySetCoinBalanceLocked(UUID playerId, double amount) {
         Map<UUID, Double> next = new HashMap<>(coinBalances);
         next.put(playerId, Math.max(0.0D, amount));
         if (!saveTransaction(next, creditBalances)) {
@@ -254,6 +283,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         if (!Double.isFinite(amount) || amount < 0.0D) {
             return false;
         }
+        try {
+            return withFreshDatabaseState(() -> trySetCreditBalanceLocked(playerId, amount));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not update credit balance for " + playerId, exception);
+        }
+    }
+
+    private boolean trySetCreditBalanceLocked(UUID playerId, double amount) {
         Map<UUID, Double> next = new HashMap<>(creditBalances);
         next.put(playerId, Math.max(0.0D, amount));
         if (!saveTransaction(coinBalances, next)) {
@@ -297,6 +334,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean transfer(UUID sender, UUID recipient, boolean coins, double amount) {
+        try {
+            return withFreshDatabaseState(() -> transferLocked(sender, recipient, coins, amount));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not transfer balance between " + sender + " and " + recipient, exception);
+        }
+    }
+
+    private boolean transferLocked(UUID sender, UUID recipient, boolean coins, double amount) {
         Map<UUID, Double> balances = coins ? coinBalances : creditBalances;
         double[] updated;
         try {
@@ -337,6 +382,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean adjustEconomyBalance(UUID playerId, double amount, boolean withdrawal, boolean coins) {
+        try {
+            return withFreshDatabaseState(() -> adjustEconomyBalanceLocked(playerId, amount, withdrawal, coins));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not adjust balance for " + playerId, exception);
+        }
+    }
+
+    private boolean adjustEconomyBalanceLocked(UUID playerId, double amount, boolean withdrawal, boolean coins) {
         Map<UUID, Double> balances = coins ? coinBalances : creditBalances;
         double updated;
         try {
@@ -374,6 +427,25 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         return getConfig().getString("currency.singular", "Credit");
     }
 
+    <T> T withFreshDatabaseState(TokenDatabase.SqlOperation<T> operation) throws SQLException {
+        if (database == null) {
+            if (databaseRequired) {
+                throw new SQLException("SinnerCred database is unavailable");
+            }
+            return operation.run();
+        }
+        return database.withExclusiveState(() -> {
+            database.load(coinBalances, creditBalances, creditRecords);
+            return operation.run();
+        });
+    }
+
+    private IllegalStateException databaseFailure(String message, SQLException exception) {
+        getLogger().severe(message + ": " + exception.getMessage());
+        getServer().getPluginManager().disablePlugin(this);
+        return new IllegalStateException(message, exception);
+    }
+
     public String coinName() {
         return getConfig().getString("currency.coins-singular", "Coin");
     }
@@ -384,6 +456,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     public ItemStack createCreditItem(UUID ownerId, String ownerName, double amount) {
+        try {
+            return withFreshDatabaseState(() -> createCreditItemLocked(ownerId, ownerName, amount));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not create credit token for " + ownerId, exception);
+        }
+    }
+
+    private ItemStack createCreditItemLocked(UUID ownerId, String ownerName, double amount) {
         long createdAt = System.currentTimeMillis();
         String token = UUID.randomUUID().toString();
         CreditTokenRecord record = new CreditTokenRecord(token, ownerId, ownerName, amount, "", createdAt, 0L, "ACTIVE", "withdraw", ownerName, "Not located yet", "Created", "", createdAt);
@@ -398,6 +478,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     private ItemStack withdrawCreditItem(Player player, double amount) {
+        try {
+            return withFreshDatabaseState(() -> withdrawCreditItemLocked(player, amount));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not withdraw credit token for " + player.getUniqueId(), exception);
+        }
+    }
+
+    private ItemStack withdrawCreditItemLocked(Player player, double amount) {
         double nextBalance;
         try {
             nextBalance = Payment.adjust(getCreditBalance(player.getUniqueId()), amount, true);
@@ -500,25 +588,238 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             return null;
         }
         String token = data.get(new NamespacedKey(this, CREDIT_TOKEN_KEY), PersistentDataType.STRING);
-        return creditRecords.get(token);
+        return getCreditRecord(token);
     }
 
     public CreditTokenRecord getCreditRecord(String token) {
-        return creditRecords.get(token);
+        if (database == null || database.isExclusiveStateHeldByCurrentThread()) {
+            return creditRecords.get(token);
+        }
+        try {
+            CreditTokenRecord record = database.token(token);
+            if (record == null) {
+                creditRecords.remove(token);
+            } else {
+                creditRecords.put(token, record);
+            }
+            return record;
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not read token " + token, exception);
+        }
+    }
+
+    static boolean isConsumedStatus(String status) {
+        return "CONSUMED".equalsIgnoreCase(status) || "REDEEMED".equalsIgnoreCase(status);
+    }
+
+    int resolveConsumedTokenItems(String token, boolean remove, String actor) {
+        CreditTokenRecord record = creditRecords.get(token);
+        if (record == null || !isConsumedStatus(record.status())) {
+            return -1;
+        }
+        String event = remove ? "Consumed token copies removed by " + actor : "Consumed token copies kept by " + actor;
+        CreditTokenRecord updated = new CreditTokenRecord(record.token(), record.ownerId(), record.ownerName(),
+            record.amount(), record.redeemer(), record.createdAt(), record.redeemedAt(), "CONSUMED",
+            record.source(), record.lastKnownHolder(), record.lastKnownLocation(), event,
+            record.destructionCause(), System.currentTimeMillis());
+        Map<String, CreditTokenRecord> nextRecords = new HashMap<>(creditRecords);
+        nextRecords.put(token, updated);
+        if (!saveTokenTransaction(creditBalances, nextRecords)) {
+            return -1;
+        }
+        creditRecords.put(token, updated);
+
+        int affected = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            affected += resolveTokenInventory(player.getInventory(), token, updated, remove);
+            affected += resolveTokenInventory(player.getEnderChest(), token, updated, remove);
+        }
+        for (org.bukkit.World world : Bukkit.getWorlds()) {
+            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) {
+                for (org.bukkit.block.BlockState state : chunk.getTileEntities()) {
+                    if (state instanceof InventoryHolder holder) {
+                        Inventory inventory = state instanceof org.bukkit.block.Chest chest
+                            ? chest.getBlockInventory() : holder.getInventory();
+                        affected += resolveTokenInventory(inventory, token, updated, remove);
+                    }
+                }
+            }
+            for (Item item : world.getEntitiesByClass(Item.class)) {
+                ItemStack stack = item.getItemStack();
+                if (!hasToken(stack, token)) {
+                    continue;
+                }
+                affected += stack.getAmount();
+                if (remove) {
+                    item.remove();
+                } else {
+                    updateCreditItemMetadata(stack, updated);
+                    item.setItemStack(stack);
+                }
+            }
+            for (ItemFrame frame : world.getEntitiesByClass(ItemFrame.class)) {
+                ItemStack stack = frame.getItem();
+                if (!hasToken(stack, token)) {
+                    continue;
+                }
+                affected += stack.getAmount();
+                if (remove) {
+                    frame.setItem(null);
+                } else {
+                    updateCreditItemMetadata(stack, updated);
+                    frame.setItem(stack);
+                }
+            }
+        }
+        return affected;
+    }
+
+    private int resolveTokenInventory(Inventory inventory, String token, CreditTokenRecord record, boolean remove) {
+        int affected = 0;
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack item = inventory.getItem(slot);
+            if (!hasToken(item, token)) {
+                continue;
+            }
+            affected += item.getAmount();
+            if (remove) {
+                inventory.clear(slot);
+            } else {
+                updateCreditItemMetadata(item, record);
+                inventory.setItem(slot, item);
+            }
+        }
+        return affected;
+    }
+
+    private boolean hasToken(ItemStack item, String token) {
+        if (!isCreditItem(item)) {
+            return false;
+        }
+        return token.equals(item.getItemMeta().getPersistentDataContainer()
+            .get(new NamespacedKey(this, CREDIT_TOKEN_KEY), PersistentDataType.STRING));
+    }
+
+    boolean hasTokenInInventory(Player player, String token) {
+        return hasTokenInInventory(player.getInventory(), token) || hasTokenInInventory(player.getEnderChest(), token);
+    }
+
+    private boolean hasTokenInInventory(Inventory inventory, String token) {
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            if (hasToken(inventory.getItem(slot), token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void updateCreditItemMetadata(ItemStack item, CreditTokenRecord record) {
+        ItemMeta meta = item.getItemMeta();
+        PersistentDataContainer data = meta.getPersistentDataContainer();
+        data.set(new NamespacedKey(this, CREDIT_OWNER_KEY), PersistentDataType.STRING, record.ownerId().toString());
+        data.set(new NamespacedKey(this, CREDIT_STATUS_KEY), PersistentDataType.STRING, record.status());
+        data.set(new NamespacedKey(this, CREDIT_AMOUNT_KEY), PersistentDataType.DOUBLE, record.amount());
+        data.set(new NamespacedKey(this, CREDIT_CREATED_KEY), PersistentDataType.LONG, record.createdAt());
+        data.set(new NamespacedKey(this, CREDIT_REDEEMER_KEY), PersistentDataType.STRING, record.redeemer());
+        data.set(new NamespacedKey(this, CREDIT_SOURCE_KEY), PersistentDataType.STRING, record.source());
+        meta.setLore(creditLore(record));
+        item.setItemMeta(meta);
+    }
+
+    void applyKeptDuplicateVote(DuplicateCaseStore.Vote vote) throws SQLException {
+        CreditTokenRecord record = creditRecords.get(vote.token());
+        if (record == null || !"ACTIVE".equalsIgnoreCase(record.status()) || vote.copies() < 2) {
+            throw new SQLException("Active duplicate token data is missing for keep vote " + vote.id());
+        }
+        double newAmount = record.amount() * vote.copies();
+        if (!Double.isFinite(newAmount) || newAmount <= 0.0D) {
+            throw new SQLException("Kept duplicate amount is out of range for token " + vote.token());
+        }
+        long now = System.currentTimeMillis();
+        CreditTokenRecord updated = new CreditTokenRecord(record.token(), record.ownerId(), record.ownerName(),
+            newAmount, record.redeemer(), record.createdAt(), record.redeemedAt(), record.status(),
+            record.source(), record.lastKnownHolder(), record.lastKnownLocation(),
+            "Community vote kept " + vote.copies() + " copies; amount is now " + formatAmount(newAmount),
+            record.destructionCause(), now);
+        database.settleKeepVote(vote.id(), updated);
+        creditRecords.put(vote.token(), updated);
+        rewriteLoadedTokenItems(vote.token(), updated);
+    }
+
+    private void rewriteLoadedTokenItems(String token, CreditTokenRecord record) {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            rewriteTokenInventory(player.getInventory(), token, record);
+            rewriteTokenInventory(player.getEnderChest(), token, record);
+        }
+        for (org.bukkit.World world : Bukkit.getWorlds()) {
+            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) {
+                for (org.bukkit.block.BlockState state : chunk.getTileEntities()) {
+                    if (state instanceof InventoryHolder holder) {
+                        Inventory inventory = state instanceof org.bukkit.block.Chest chest
+                            ? chest.getBlockInventory() : holder.getInventory();
+                        rewriteTokenInventory(inventory, token, record);
+                    }
+                }
+            }
+            for (Item item : world.getEntitiesByClass(Item.class)) {
+                ItemStack stack = item.getItemStack();
+                if (hasToken(stack, token)) {
+                    updateCreditItemMetadata(stack, record);
+                    item.setItemStack(stack);
+                }
+            }
+            for (ItemFrame frame : world.getEntitiesByClass(ItemFrame.class)) {
+                ItemStack stack = frame.getItem();
+                if (hasToken(stack, token)) {
+                    updateCreditItemMetadata(stack, record);
+                    frame.setItem(stack);
+                }
+            }
+        }
+    }
+
+    private void rewriteTokenInventory(Inventory inventory, String token, CreditTokenRecord record) {
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack item = inventory.getItem(slot);
+            if (hasToken(item, token)) {
+                updateCreditItemMetadata(item, record);
+                inventory.setItem(slot, item);
+            }
+        }
     }
 
     public void redeemCreditItem(Player player, ItemStack item) {
         if (!isCreditItem(item)) {
             return;
         }
+        try {
+            withFreshDatabaseState(() -> {
+                redeemCreditItemLocked(player, item);
+                return null;
+            });
+        } catch (SQLException exception) {
+            messages.send(player, "transaction-failed");
+            throw databaseFailure("Could not redeem token for " + player.getUniqueId(), exception);
+        }
+    }
+
+    private void redeemCreditItemLocked(Player player, ItemStack item) {
         CreditTokenRecord record = getCreditRecord(item);
-        if (record != null && "REDEEMED".equalsIgnoreCase(record.status())) {
+        if (record != null && isConsumedStatus(record.status())) {
             try {
                 duplicateMonitor.observe(record.token(), "Previously redeemed token held by " + player.getName()
-                    + " at " + formatLocation(player.getLocation()), Set.of(player.getUniqueId()));
+                    + " at " + formatLocation(player.getLocation()), Set.of(player.getUniqueId()), item.getAmount());
             } catch (SQLException exception) {
                 getLogger().severe("Could not save attempted duplicate redemption: " + exception.getMessage());
                 getServer().getPluginManager().disablePlugin(this);
+            }
+            if (getConfig().getBoolean("anti-dupe.consumed-token-cleanup.enabled", true)) {
+                messages.send(player, "consumed-token-player", "command",
+                    "/" + commands.mainLabel() + " "
+                        + getConfig().getString("anti-dupe.consumed-token-cleanup.command", "cleanup")
+                        + " " + record.token() + " keep");
+            } else {
+                messages.send(player, "consumed-token-blocked");
             }
             return;
         }
@@ -539,7 +840,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             player.getName(),
             record.createdAt(),
             System.currentTimeMillis(),
-            "REDEEMED",
+            "CONSUMED",
             record.source(),
             player.getName(),
             formatLocation(player.getLocation()),
@@ -568,9 +869,9 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
 
         ItemMeta meta = item.getItemMeta();
         PersistentDataContainer data = meta.getPersistentDataContainer();
-        data.set(new NamespacedKey(this, CREDIT_STATUS_KEY), PersistentDataType.STRING, "REDEEMED");
+        data.set(new NamespacedKey(this, CREDIT_STATUS_KEY), PersistentDataType.STRING, "CONSUMED");
         data.set(new NamespacedKey(this, CREDIT_REDEEMER_KEY), PersistentDataType.STRING, player.getName());
-        meta.setLore(List.of(ChatColor.GRAY + "Status: REDEEMED", ChatColor.GRAY + "Redeemed by: " + player.getName()));
+        meta.setLore(List.of(ChatColor.GRAY + "Status: CONSUMED", ChatColor.GRAY + "Redeemed by: " + player.getName()));
         item.setItemMeta(meta);
 
         messages.send(player, "redeemed", "amount", formatAmount(record.amount()));
@@ -683,6 +984,17 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     private void scanDuplicateCreditItems() {
+        try {
+            withFreshDatabaseState(() -> {
+                scanDuplicateCreditItemsLocked();
+                return null;
+            });
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not refresh shared token state during scan", exception);
+        }
+    }
+
+    private void scanDuplicateCreditItemsLocked() {
         Map<String, List<ItemEntry>> byToken = new HashMap<>();
         boolean recordsChanged = false;
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -717,7 +1029,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                         ""
                     );
                     CreditTokenRecord record = getCreditRecord(stack);
-                    if (record != null && "ACTIVE".equalsIgnoreCase(record.status())) {
+                    if (record != null && ("ACTIVE".equalsIgnoreCase(record.status()) || isConsumedStatus(record.status()))) {
                         byToken.computeIfAbsent(record.token(), ignored -> new ArrayList<>())
                             .add(new ItemEntry(item::remove, () -> {
                                 ItemStack single = item.getItemStack().clone();
@@ -738,7 +1050,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                 String frameLocation = formatLocation(frame.getLocation());
                 recordsChanged |= updateTrackedLocation(stack, "Item frame", frameLocation, "Displayed in item frame", "");
                 CreditTokenRecord record = getCreditRecord(stack);
-                if (record != null && "ACTIVE".equalsIgnoreCase(record.status())) {
+                if (record != null && ("ACTIVE".equalsIgnoreCase(record.status()) || isConsumedStatus(record.status()))) {
                     byToken.computeIfAbsent(record.token(), ignored -> new ArrayList<>())
                         .add(new ItemEntry(() -> frame.setItem(null), () -> {
                             ItemStack single = frame.getItem().clone();
@@ -755,15 +1067,10 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         Set<String> duplicateTokens = new HashSet<>();
         for (Map.Entry<String, List<ItemEntry>> entry : byToken.entrySet()) {
             List<ItemEntry> items = entry.getValue();
-            if (items.stream().mapToInt(ItemEntry::amount).sum() <= 1) {
-                continue;
-            }
             CreditTokenRecord record = creditRecords.get(entry.getKey());
-            if (record == null || !"ACTIVE".equalsIgnoreCase(record.status())) {
+            if (record == null) {
                 continue;
             }
-
-            duplicateTokens.add(entry.getKey());
             Set<UUID> holders = new HashSet<>();
             for (ItemEntry item : items) {
                 if (item.playerId() != null) {
@@ -772,8 +1079,26 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             }
             String details = items.stream().map(item -> item.amount() + " at " + item.location())
                 .collect(java.util.stream.Collectors.joining("; "));
+            int totalCopies = items.stream().mapToInt(ItemEntry::amount).sum();
+            if (isConsumedStatus(record.status())) {
+                if (getConfig().getBoolean("anti-dupe.consumed-token-cleanup.enabled", true)) {
+                    duplicateTokens.add(entry.getKey());
+                    try {
+                        duplicateMonitor.observe(entry.getKey(), details, holders, totalCopies);
+                    } catch (SQLException exception) {
+                        getLogger().severe("Consumed token copy could not be tracked: " + exception.getMessage());
+                        getServer().getPluginManager().disablePlugin(this);
+                        return;
+                    }
+                }
+                continue;
+            }
+            if (!"ACTIVE".equalsIgnoreCase(record.status()) || totalCopies <= 1) {
+                continue;
+            }
+            duplicateTokens.add(entry.getKey());
             try {
-                duplicateMonitor.observe(entry.getKey(), details, holders);
+                duplicateMonitor.observe(entry.getKey(), details, holders, totalCopies);
             } catch (SQLException exception) {
                 getLogger().severe("Duplicate case could not be saved: " + exception.getMessage());
                 getServer().getPluginManager().disablePlugin(this);
@@ -812,7 +1137,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
             }
             recordsChanged |= updateTrackedLocation(item, holder, location, "Last seen in inventory", "");
             CreditTokenRecord record = getCreditRecord(item);
-            if (record == null || !"ACTIVE".equalsIgnoreCase(record.status())) {
+            if (record == null || !("ACTIVE".equalsIgnoreCase(record.status()) || isConsumedStatus(record.status()))) {
                 continue;
             }
             int itemSlot = slot;
@@ -862,6 +1187,14 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean trackPlayerInventories(Player player, String holder, String event) {
+        try {
+            return withFreshDatabaseState(() -> trackPlayerInventoriesLocked(player, holder, event));
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not track tokens for " + player.getUniqueId(), exception);
+        }
+    }
+
+    private boolean trackPlayerInventoriesLocked(Player player, String holder, String event) {
         String playerLocation = formatLocation(player.getLocation());
         boolean recordsChanged = trackInventoryLocation(player.getInventory(), holder, "Player inventory at " + playerLocation, event);
         recordsChanged |= trackInventoryLocation(player.getEnderChest(), holder, "Ender chest (player last seen at " + playerLocation + ")", event);
@@ -902,6 +1235,17 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         if (!(event.getEntity() instanceof Item item) || !isCreditItem(item.getItemStack())) {
             return;
         }
+        try {
+            withFreshDatabaseState(() -> {
+                trackCreditItemDamage(event, item);
+                return null;
+            });
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not track damaged credit token", exception);
+        }
+    }
+
+    private void trackCreditItemDamage(EntityDamageEvent event, Item item) {
         String cause = event.getCause().name();
         boolean burnsItem = event.getCause() == EntityDamageEvent.DamageCause.LAVA
             || event.getCause() == EntityDamageEvent.DamageCause.FIRE
@@ -916,8 +1260,16 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                 if (item.isValid() && !item.isDead()) {
                     return;
                 }
-                if (updateTrackedLocation(trackedStack, "Dropped item", formatLocation(damageLocation), "Destroyed by " + cause, cause)) {
-                    saveCreditRecords();
+                try {
+                    withFreshDatabaseState(() -> {
+                        if (updateTrackedLocation(trackedStack, "Dropped item", formatLocation(damageLocation),
+                            "Destroyed by " + cause, cause)) {
+                            saveCreditRecords();
+                        }
+                        return null;
+                    });
+                } catch (SQLException exception) {
+                    throw databaseFailure("Could not track destroyed credit token", exception);
                 }
             }, 1L);
             return;
@@ -933,8 +1285,16 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         if (!isCreditItem(item.getItemStack())) {
             return;
         }
-        if (updateTrackedLocation(item.getItemStack(), "Dropped item", formatLocation(item.getLocation()), "Item despawned", "DESPAWNED")) {
-            saveCreditRecords();
+        try {
+            withFreshDatabaseState(() -> {
+                if (updateTrackedLocation(item.getItemStack(), "Dropped item", formatLocation(item.getLocation()),
+                    "Item despawned", "DESPAWNED")) {
+                    saveCreditRecords();
+                }
+                return null;
+            });
+        } catch (SQLException exception) {
+            throw databaseFailure("Could not track despawned credit token", exception);
         }
     }
 
@@ -1363,7 +1723,8 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
                 case "lookup" -> handleLookup(sender, args);
                 case "restore" -> handleRestore(sender, args);
                 case "reload" -> handleReload(sender);
-                case "cases", "confirm", "dismiss", "infractions", "votes", "vote" -> plugin.duplicateMonitor.command(sender, action, args);
+                case "cases", "confirm", "dismiss", "infractions", "votes", "vote", "cleanup" ->
+                    plugin.duplicateMonitor.command(sender, action, args);
                 default -> sendUsage(sender);
             }
             return true;
@@ -1676,7 +2037,7 @@ public final class SinnerCredPlugin extends JavaPlugin implements Listener {
         }
 
         private void handleLookup(CommandSender sender, String[] args) {
-            if (!sender.hasPermission("sinnercred.lookup")) {
+            if (!sender.hasPermission("sinnercred.lookup") && !sender.hasPermission("sinnercred.admin")) {
                 plugin.messages.send(sender, "no-permission");
                 return;
             }

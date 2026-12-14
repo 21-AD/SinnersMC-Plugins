@@ -69,6 +69,9 @@ class CommandRegistryTest {
         }
         config.save(file.toFile());
         SinnerCredPlugin plugin = mock(SinnerCredPlugin.class);
+        YamlConfiguration pluginConfig = new YamlConfiguration();
+        pluginConfig.set("anti-dupe.consumed-token-cleanup.enabled", true);
+        pluginConfig.set("anti-dupe.consumed-token-cleanup.command", "purge-token");
         Server server = mock(Server.class);
         CommandMap map = mock(CommandMap.class);
         Map<String, Command> known = new HashMap<>() {
@@ -80,6 +83,7 @@ class CommandRegistryTest {
         Command other = mock(Command.class);
         known.put("unrelated", other);
         when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        when(plugin.getConfig()).thenReturn(pluginConfig);
         when(plugin.getName()).thenReturn("SinnerCred");
         when(plugin.getServer()).thenReturn(server);
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
@@ -99,6 +103,7 @@ class CommandRegistryTest {
         assertFalse(known.containsKey("sinnercred"));
         assertSame(known.get("wallet"), known.get("cash"));
         assertEquals("balance", registry.mainAction("funds"));
+        assertEquals("cleanup", registry.mainAction("purge-token"));
         assertEquals("vote", registry.mainAction("vote"));
         assertNull(registry.mainAction("balance"));
         registry.unregister();

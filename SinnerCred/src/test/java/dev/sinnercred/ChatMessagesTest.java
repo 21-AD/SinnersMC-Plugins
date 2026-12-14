@@ -5,7 +5,10 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Locale;
@@ -38,5 +41,16 @@ class ChatMessagesTest {
         assertEquals("Hi", PlainTextComponentSerializer.plainText().serialize(gradient));
         assertTrue(json.contains("#ff0000"), json);
         assertTrue(json.contains("#0000ff"), json);
+    }
+
+    @Test
+    void tokenIdsAreShortClickableAndRetainTheFullIdInTheCommand() {
+        String id = UUID.randomUUID().toString();
+        String command = "/wallet lookup " + id;
+        Component token = ChatMessages.tokenLink(id, command);
+
+        assertEquals(id.substring(0, 8), PlainTextComponentSerializer.plainText().serialize(token));
+        assertTrue(GsonComponentSerializer.gson().serialize(token).contains(command));
+        assertNull(ChatMessages.tokenLink("not-a-token", command).clickEvent());
     }
 }

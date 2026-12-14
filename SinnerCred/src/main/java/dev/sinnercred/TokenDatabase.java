@@ -20,11 +20,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 final class TokenDatabase implements AutoCloseable {
+    @FunctionalInterface
+    interface SqlOperation<T> {
+        T run() throws SQLException;
+    }
+
     private final Connection connection;
     private final FileChannel lockChannel;
     private final FileLock fileLock;
+    private final boolean mysql;
+    private final ReentrantLock operationLock = new ReentrantLock(true);
     private Map<UUID, Double> savedCoins = Map.of();
     private Map<UUID, Double> savedCredits = Map.of();
     private Map<String, SinnerCredPlugin.CreditTokenRecord> savedTokens = Map.of();
@@ -115,24 +123,37 @@ final class TokenDatabase implements AutoCloseable {
         this.connection = connection;
         this.lockChannel = lockChannel;
         this.fileLock = fileLock;
-        boolean sqlite = connection.getMetaData().getDatabaseProductName().equalsIgnoreCase("SQLite");
+        this.mysql = !connection.getMetaData().getDatabaseProductName().equalsIgnoreCase("SQLite");
+        withExclusiveState(() -> {
+            initializeSchema();
+            return null;
+        });
+    }
+
+    private void initializeSchema() throws SQLException {
+        boolean sqlite = !mysql;
         String engine = sqlite ? "" : " ENGINE=InnoDB";
-        if (!sqlite) {
-            try (Statement lock = connection.createStatement();
-                 ResultSet result = lock.executeQuery("SELECT GET_LOCK(CONCAT('sinnercred:', LEFT(SHA2(DATABASE(), 256), 50)), 0)")) {
-                if (!result.next() || result.getInt(1) != 1) {
-                    throw new SQLException("This MySQL database is already in use by another SinnerCred server");
-                }
-            }
-        }
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_meta (meta_key VARCHAR(64) PRIMARY KEY, meta_value VARCHAR(255) NOT NULL)" + engine);
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_balances (player_id VARCHAR(36) PRIMARY KEY, coins DOUBLE NOT NULL, credits DOUBLE NOT NULL)" + engine);
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_tokens (token_id VARCHAR(36) PRIMARY KEY, owner_id VARCHAR(36) NOT NULL, owner_name VARCHAR(255) NOT NULL, amount DOUBLE NOT NULL, redeemer VARCHAR(255) NOT NULL, created_at BIGINT NOT NULL, redeemed_at BIGINT NOT NULL, status VARCHAR(32) NOT NULL, source VARCHAR(255) NOT NULL, holder VARCHAR(255) NOT NULL, location VARCHAR(1000) NOT NULL, last_event VARCHAR(1000) NOT NULL, destruction VARCHAR(255) NOT NULL, last_seen BIGINT NOT NULL)" + engine);
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_history (id VARCHAR(36) PRIMARY KEY, token_id VARCHAR(36) NOT NULL, seen_at BIGINT NOT NULL, holder VARCHAR(255) NOT NULL, location VARCHAR(1000) NOT NULL, event_text VARCHAR(1000) NOT NULL)" + engine);
-            statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_cases (id VARCHAR(36) PRIMARY KEY, token_id VARCHAR(36) NOT NULL, detected_at BIGINT NOT NULL, details VARCHAR(4000) NOT NULL, active INTEGER NOT NULL, accused_id VARCHAR(36) NOT NULL, accused_name VARCHAR(255) NOT NULL, confirmed_by VARCHAR(255) NOT NULL)" + engine);
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_cases (id VARCHAR(36) PRIMARY KEY, token_id VARCHAR(36) NOT NULL, detected_at BIGINT NOT NULL, details VARCHAR(4000) NOT NULL, active INTEGER NOT NULL, accused_id VARCHAR(36) NOT NULL, accused_name VARCHAR(255) NOT NULL, confirmed_by VARCHAR(255) NOT NULL, copy_count INTEGER NOT NULL DEFAULT 1, last_observed_at BIGINT NOT NULL DEFAULT 0)" + engine);
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_votes (id VARCHAR(36) PRIMARY KEY, case_id VARCHAR(36) NOT NULL, accused_id VARCHAR(36) NOT NULL, accused_name VARCHAR(255) NOT NULL, ends_at BIGINT NOT NULL, minimum_votes INTEGER NOT NULL, status VARCHAR(32) NOT NULL)" + engine);
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS sc_ballots (vote_id VARCHAR(36) NOT NULL, voter_id VARCHAR(36) NOT NULL, choice VARCHAR(8) NOT NULL, PRIMARY KEY (vote_id, voter_id))" + engine);
+        }
+        if (!columnExists(connection, "sc_cases", "copy_count")) {
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE sc_cases ADD COLUMN copy_count INTEGER NOT NULL DEFAULT 1");
+            }
+        }
+        if (!columnExists(connection, "sc_cases", "last_observed_at")) {
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE sc_cases ADD COLUMN last_observed_at BIGINT NOT NULL DEFAULT 0");
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE sc_cases SET last_observed_at = detected_at WHERE last_observed_at = 0");
         }
         if (!sqlite) {
             try (PreparedStatement query = connection.prepareStatement("SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('sc_meta', 'sc_balances', 'sc_tokens', 'sc_history', 'sc_cases', 'sc_votes', 'sc_ballots')");
@@ -149,6 +170,7 @@ final class TokenDatabase implements AutoCloseable {
                 }
             }
         }
+
         boolean historyIndex = false;
         try (ResultSet indexes = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, "sc_history", false, false)) {
             while (indexes.next()) {
@@ -164,6 +186,86 @@ final class TokenDatabase implements AutoCloseable {
         }
     }
 
+    <T> T withExclusiveState(SqlOperation<T> operation) throws SQLException {
+        int depth = operationLock.getHoldCount();
+        operationLock.lock();
+        boolean outermost = depth == 0;
+        boolean sharedLockAcquired = false;
+        Throwable failure = null;
+        T result = null;
+        try {
+            if (outermost && mysql) {
+                acquireSharedLock();
+                sharedLockAcquired = true;
+            }
+            result = operation.run();
+        } catch (SQLException | RuntimeException | Error exception) {
+            failure = exception;
+        } finally {
+            SQLException releaseFailure = null;
+            if (outermost && sharedLockAcquired) {
+                try {
+                    releaseSharedLock();
+                } catch (SQLException exception) {
+                    releaseFailure = exception;
+                }
+            }
+            operationLock.unlock();
+            if (releaseFailure != null) {
+                if (failure == null) {
+                    failure = releaseFailure;
+                } else {
+                    failure.addSuppressed(releaseFailure);
+                }
+            }
+        }
+        if (failure instanceof SQLException exception) {
+            throw exception;
+        }
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return result;
+    }
+
+    boolean isExclusiveStateHeldByCurrentThread() {
+        return operationLock.isHeldByCurrentThread();
+    }
+
+    private void acquireSharedLock() throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery(
+                 "SELECT GET_LOCK(CONCAT('sinnercred:', LEFT(SHA2(DATABASE(), 256), 50)), 10)")) {
+            if (!result.next() || result.getInt(1) != 1) {
+                throw new SQLException("Timed out waiting for the shared SinnerCred database lock");
+            }
+        }
+    }
+
+    private void releaseSharedLock() throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery(
+                 "SELECT RELEASE_LOCK(CONCAT('sinnercred:', LEFT(SHA2(DATABASE(), 256), 50)))")) {
+            if (!result.next() || result.getInt(1) != 1) {
+                throw new SQLException("Could not release the shared SinnerCred database lock");
+            }
+        }
+    }
+
+    private static boolean columnExists(Connection connection, String table, String column) throws SQLException {
+        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, table, null)) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("COLUMN_NAME"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     boolean initialized() throws SQLException {
         try (PreparedStatement query = connection.prepareStatement("SELECT meta_value FROM sc_meta WHERE meta_key = ?")) {
             query.setString(1, "initialized");
@@ -175,6 +277,17 @@ final class TokenDatabase implements AutoCloseable {
 
     void load(Map<UUID, Double> coins, Map<UUID, Double> credits,
               Map<String, SinnerCredPlugin.CreditTokenRecord> tokens) throws SQLException {
+        withExclusiveState(() -> {
+            loadLocked(coins, credits, tokens);
+            return null;
+        });
+    }
+
+    private void loadLocked(Map<UUID, Double> coins, Map<UUID, Double> credits,
+                            Map<String, SinnerCredPlugin.CreditTokenRecord> tokens) throws SQLException {
+        coins.clear();
+        credits.clear();
+        tokens.clear();
         try (Statement query = connection.createStatement();
              ResultSet result = query.executeQuery("SELECT player_id, coins, credits FROM sc_balances")) {
             while (result.next()) {
@@ -217,6 +330,14 @@ final class TokenDatabase implements AutoCloseable {
 
     void save(Map<UUID, Double> coins, Map<UUID, Double> credits,
               Map<String, SinnerCredPlugin.CreditTokenRecord> tokens) throws SQLException {
+        withExclusiveState(() -> {
+            saveLocked(coins, credits, tokens);
+            return null;
+        });
+    }
+
+    private void saveLocked(Map<UUID, Double> coins, Map<UUID, Double> credits,
+                            Map<String, SinnerCredPlugin.CreditTokenRecord> tokens) throws SQLException {
         connection.setAutoCommit(false);
         try {
             try (PreparedStatement insert = connection.prepareStatement("INSERT INTO sc_balances (player_id, coins, credits) VALUES (?, ?, ?)");
@@ -328,6 +449,101 @@ final class TokenDatabase implements AutoCloseable {
 
     Connection connection() {
         return connection;
+    }
+
+    void settleKeepVote(String voteId, SinnerCredPlugin.CreditTokenRecord record) throws SQLException {
+        withExclusiveState(() -> {
+            settleKeepVoteLocked(voteId, record);
+            return null;
+        });
+    }
+
+    private void settleKeepVoteLocked(String voteId, SinnerCredPlugin.CreditTokenRecord record) throws SQLException {
+        connection.setAutoCommit(false);
+        try {
+            long now = record.lastSeenAt();
+            try (PreparedStatement updateToken = connection.prepareStatement(
+                "UPDATE sc_tokens SET amount = ?, last_event = ?, last_seen = ? WHERE token_id = ? AND status = 'ACTIVE'");
+                 PreparedStatement updateVote = connection.prepareStatement(
+                     "UPDATE sc_votes SET status = 'KEEP' WHERE id = ? AND status = 'OPEN'");
+                 PreparedStatement history = connection.prepareStatement(
+                     "INSERT INTO sc_history (id, token_id, seen_at, holder, location, event_text) VALUES (?, ?, ?, ?, ?, ?)")) {
+                updateToken.setDouble(1, record.amount());
+                updateToken.setString(2, record.lastEvent());
+                updateToken.setLong(3, now);
+                updateToken.setString(4, record.token());
+                if (updateToken.executeUpdate() != 1) {
+                    throw new SQLException("Active token was not found while settling keep vote: " + record.token());
+                }
+                updateVote.setString(1, voteId);
+                if (updateVote.executeUpdate() != 1) {
+                    throw new SQLException("Vote was not open while settling keep decision: " + voteId);
+                }
+                history.setString(1, UUID.randomUUID().toString());
+                history.setString(2, record.token());
+                history.setLong(3, now);
+                history.setString(4, record.lastKnownHolder());
+                history.setString(5, record.lastKnownLocation());
+                history.setString(6, record.lastEvent());
+                history.executeUpdate();
+            }
+            connection.commit();
+            Map<String, SinnerCredPlugin.CreditTokenRecord> updated = new java.util.HashMap<>(savedTokens);
+            updated.put(record.token(), record);
+            savedTokens = Map.copyOf(updated);
+        } catch (SQLException exception) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackFailure) {
+                exception.addSuppressed(rollbackFailure);
+            }
+            throw exception;
+        } finally {
+            connection.setAutoCommit(true);
+        }
+    }
+
+    double balance(UUID playerId, boolean credits) throws SQLException {
+        operationLock.lock();
+        try (PreparedStatement query = connection.prepareStatement(
+            "SELECT " + (credits ? "credits" : "coins") + " FROM sc_balances WHERE player_id = ?")) {
+            query.setString(1, playerId.toString());
+            try (ResultSet result = query.executeQuery()) {
+                if (!result.next()) {
+                    return 0.0D;
+                }
+                double amount = result.getDouble(1);
+                if (!Double.isFinite(amount) || amount < 0.0D) {
+                    throw new SQLException("Invalid stored balance for " + playerId);
+                }
+                return amount;
+            }
+        } finally {
+            operationLock.unlock();
+        }
+    }
+
+    SinnerCredPlugin.CreditTokenRecord token(String token) throws SQLException {
+        operationLock.lock();
+        try (PreparedStatement query = connection.prepareStatement(
+            "SELECT token_id, owner_id, owner_name, amount, redeemer, created_at, redeemed_at, status, source, holder, location, last_event, destruction, last_seen "
+                + "FROM sc_tokens WHERE token_id = ?")) {
+            query.setString(1, token);
+            try (ResultSet result = query.executeQuery()) {
+                if (!result.next()) {
+                    return null;
+                }
+                if (!Double.isFinite(result.getDouble(4)) || result.getDouble(4) <= 0) {
+                    throw new SQLException("Invalid stored amount for token " + token);
+                }
+                return new SinnerCredPlugin.CreditTokenRecord(result.getString(1), parseUuid(result.getString(2)),
+                    result.getString(3), result.getDouble(4), result.getString(5), result.getLong(6),
+                    result.getLong(7), result.getString(8), result.getString(9), result.getString(10),
+                    result.getString(11), result.getString(12), result.getString(13), result.getLong(14));
+            }
+        } finally {
+            operationLock.unlock();
+        }
     }
 
     List<History> history(String token) throws SQLException {

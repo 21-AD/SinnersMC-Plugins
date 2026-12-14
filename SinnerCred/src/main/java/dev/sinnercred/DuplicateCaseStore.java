@@ -17,52 +17,68 @@ final class DuplicateCaseStore {
     }
 
     Case observe(String token, String details, long now) throws SQLException {
+        return observe(token, details, now, 2);
+    }
+
+    Case observe(String token, String details, long now, int copies) throws SQLException {
+        if (copies < 1) {
+            throw new IllegalArgumentException("Token copy count must be positive");
+        }
+        String activeId = null;
         try (PreparedStatement query = connection.prepareStatement("SELECT id FROM sc_cases WHERE token_id = ? AND active = 1")) {
             query.setString(1, token);
             try (ResultSet result = query.executeQuery()) {
                 if (result.next()) {
-                    return null;
+                    activeId = result.getString(1);
                 }
             }
         }
+        if (activeId != null) {
+            try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE sc_cases SET details = ?, copy_count = CASE WHEN copy_count < ? THEN ? ELSE copy_count END, last_observed_at = ? WHERE id = ?")) {
+                update.setString(1, details.length() > 4000 ? details.substring(0, 4000) : details);
+                update.setInt(2, copies);
+                update.setInt(3, copies);
+                update.setLong(4, now);
+                update.setString(5, activeId);
+                update.executeUpdate();
+            }
+            return null;
+        }
         String id = UUID.randomUUID().toString();
         String evidence = details.length() > 4000 ? details.substring(0, 4000) : details;
-        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO sc_cases (id, token_id, detected_at, details, active, accused_id, accused_name, confirmed_by) VALUES (?, ?, ?, ?, 1, '', '', '')")) {
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO sc_cases (id, token_id, detected_at, details, active, accused_id, accused_name, confirmed_by, copy_count, last_observed_at) VALUES (?, ?, ?, ?, 1, '', '', '', ?, ?)")) {
             insert.setString(1, id);
             insert.setString(2, token);
             insert.setLong(3, now);
             insert.setString(4, evidence);
+            insert.setInt(5, copies);
+            insert.setLong(6, now);
             insert.executeUpdate();
         }
-        return new Case(id, token, now, evidence);
+        return new Case(id, token, now, evidence, copies);
     }
 
     void finishScan(Set<String> seen) throws SQLException {
-        List<String> closed = new ArrayList<>();
-        try (PreparedStatement query = connection.prepareStatement("SELECT id, token_id FROM sc_cases WHERE active = 1");
-             ResultSet result = query.executeQuery()) {
-            while (result.next()) {
-                if (!seen.contains(result.getString(2))) {
-                    closed.add(result.getString(1));
-                }
-            }
-        }
-        try (PreparedStatement update = connection.prepareStatement("UPDATE sc_cases SET active = 0 WHERE id = ?")) {
-            for (String id : closed) {
-                update.setString(1, id);
-                update.addBatch();
-            }
-            update.executeBatch();
+        finishScan(seen, System.currentTimeMillis());
+    }
+
+    void finishScan(Set<String> seen, long now) throws SQLException {
+        long staleBefore = now - 90_000L;
+        try (PreparedStatement update = connection.prepareStatement(
+            "UPDATE sc_cases SET active = 0 WHERE active = 1 AND last_observed_at < ?")) {
+            update.setLong(1, staleBefore);
+            update.executeUpdate();
         }
     }
 
     List<Case> unconfirmedCases(int page) throws SQLException {
         List<Case> cases = new ArrayList<>();
-        try (PreparedStatement query = connection.prepareStatement("SELECT id, token_id, detected_at, details FROM sc_cases WHERE confirmed_by = '' ORDER BY detected_at DESC LIMIT 20 OFFSET ?")) {
+        try (PreparedStatement query = connection.prepareStatement("SELECT id, token_id, detected_at, details, copy_count FROM sc_cases WHERE confirmed_by = '' ORDER BY detected_at DESC LIMIT 20 OFFSET ?")) {
             query.setLong(1, (long) (page - 1) * 20L);
             try (ResultSet result = query.executeQuery()) {
                 while (result.next()) {
-                    cases.add(new Case(result.getString(1), result.getString(2), result.getLong(3), result.getString(4)));
+                    cases.add(new Case(result.getString(1), result.getString(2), result.getLong(3), result.getString(4), result.getInt(5)));
                 }
             }
         }
@@ -73,6 +89,20 @@ final class DuplicateCaseStore {
                          boolean voteEnabled, int threshold, long voteEnds, int minimumVotes) throws SQLException {
         connection.setAutoCommit(false);
         try {
+            String token;
+            int copies;
+            try (PreparedStatement query = connection.prepareStatement(
+                "SELECT token_id, copy_count FROM sc_cases WHERE id = ? AND confirmed_by = ''")) {
+                query.setString(1, caseId);
+                try (ResultSet result = query.executeQuery()) {
+                    if (!result.next()) {
+                        connection.rollback();
+                        return null;
+                    }
+                    token = result.getString(1);
+                    copies = result.getInt(2);
+                }
+            }
             try (PreparedStatement update = connection.prepareStatement("UPDATE sc_cases SET accused_id = ?, accused_name = ?, confirmed_by = ? WHERE id = ? AND confirmed_by = ''")) {
                 update.setString(1, accused.toString());
                 update.setString(2, name);
@@ -85,7 +115,7 @@ final class DuplicateCaseStore {
             }
             int count = infractions(accused);
             String voteId = null;
-            if (voteEnabled && count >= threshold && !hasOpenVote(accused)) {
+            if (voteEnabled && count >= threshold && copies >= 2 && tokenIsActive(token) && !hasOpenVote(accused)) {
                 voteId = UUID.randomUUID().toString();
                 try (PreparedStatement insert = connection.prepareStatement("INSERT INTO sc_votes (id, case_id, accused_id, accused_name, ends_at, minimum_votes, status) VALUES (?, ?, ?, ?, ?, ?, 'OPEN')")) {
                     insert.setString(1, voteId);
@@ -152,13 +182,25 @@ final class DuplicateCaseStore {
         }
     }
 
+    private boolean tokenIsActive(String token) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement("SELECT status FROM sc_tokens WHERE token_id = ?")) {
+            query.setString(1, token);
+            try (ResultSet result = query.executeQuery()) {
+                return result.next() && "ACTIVE".equalsIgnoreCase(result.getString(1));
+            }
+        }
+    }
+
     List<Vote> votes(String status) throws SQLException {
         List<Vote> votes = new ArrayList<>();
-        try (PreparedStatement query = connection.prepareStatement("SELECT id, accused_id, accused_name, ends_at, minimum_votes FROM sc_votes WHERE status = ?")) {
+        try (PreparedStatement query = connection.prepareStatement(
+            "SELECT v.id, v.accused_id, v.accused_name, v.ends_at, v.minimum_votes, c.token_id, c.copy_count "
+                + "FROM sc_votes v JOIN sc_cases c ON c.id = v.case_id WHERE v.status = ?")) {
             query.setString(1, status);
             try (ResultSet result = query.executeQuery()) {
                 while (result.next()) {
-                    votes.add(new Vote(result.getString(1), UUID.fromString(result.getString(2)), result.getString(3), result.getLong(4), result.getInt(5)));
+                    votes.add(new Vote(result.getString(1), UUID.fromString(result.getString(2)), result.getString(3),
+                        result.getLong(4), result.getInt(5), result.getString(6), result.getInt(7)));
                 }
             }
         }
@@ -229,10 +271,10 @@ final class DuplicateCaseStore {
         }
     }
 
-    record Case(String id, String token, long detectedAt, String details) {}
+    record Case(String id, String token, long detectedAt, String details, int copies) {}
     record ConfirmedCase(String id, String token, long detectedAt, String details, String confirmedBy, String voteStatus) {}
     record Confirmation(int infractions, String voteId) {}
-    record Vote(String id, UUID accused, String name, long endsAt, int minimumVotes) {}
+    record Vote(String id, UUID accused, String name, long endsAt, int minimumVotes, String token, int copies) {}
     record Tally(int ban, int keep) {}
     enum VoteResult { ACCEPTED, INVALID, CLOSED, ACCUSED, ALREADY_VOTED }
 }

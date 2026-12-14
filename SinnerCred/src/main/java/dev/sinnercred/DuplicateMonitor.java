@@ -24,17 +24,30 @@ final class DuplicateMonitor {
     }
 
     void observe(String token, String details, Set<UUID> holders) throws SQLException {
-        DuplicateCaseStore.Case found = store.observe(token, details, System.currentTimeMillis());
+        observe(token, details, holders, 2);
+    }
+
+    void observe(String token, String details, Set<UUID> holders, int copies) throws SQLException {
+        DuplicateCaseStore.Case found = store.observe(token, details, System.currentTimeMillis(), copies);
         if (found == null) {
             return;
         }
         plugin.getLogger().warning("Duplicate token case " + found.id() + ": " + token + " - " + details);
+        SinnerCredPlugin.CreditTokenRecord record = plugin.getCreditRecord(token);
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.hasPermission("sinnercred.admin")) {
-                plugin.messages().send(player, "case-detected", "case", found.id(), "token", token, "command", commands.mainLabel());
+                if (record != null && SinnerCredPlugin.isConsumedStatus(record.status())
+                    && plugin.getConfig().getBoolean("anti-dupe.consumed-token-cleanup.enabled", true)) {
+                    plugin.messages().send(player, "consumed-token-detected", "token", token,
+                        "command", commands.mainLabel(), "cleanup-command",
+                        plugin.getConfig().getString("anti-dupe.consumed-token-cleanup.command", "cleanup"));
+                } else {
+                    plugin.messages().send(player, "case-detected", "case", found.id(), "token", token,
+                        "copies", Integer.toString(found.copies()), "command", commands.mainLabel());
+                }
             }
             if (plugin.getConfig().getBoolean("anti-dupe.notify-players", true)
-                && holders.contains(player.getUniqueId())) {
+                && holders.contains(player.getUniqueId()) && (record == null || !SinnerCredPlugin.isConsumedStatus(record.status()))) {
                 plugin.messages().send(player, "duplicate-warning");
             }
         }
@@ -47,15 +60,19 @@ final class DuplicateMonitor {
 
     void command(CommandSender sender, String action, String[] args) {
         try {
-            switch (action) {
-                case "cases" -> cases(sender, args);
-                case "confirm" -> confirm(sender, args);
-                case "dismiss" -> dismiss(sender, args);
-                case "infractions" -> infractions(sender, args);
-                case "votes" -> votes(sender);
-                case "vote" -> vote(sender, args);
-                default -> throw new IllegalArgumentException("Unknown duplicate command: " + action);
-            }
+            plugin.withFreshDatabaseState(() -> {
+                switch (action) {
+                    case "cases" -> cases(sender, args);
+                    case "confirm" -> confirm(sender, args);
+                    case "dismiss" -> dismiss(sender, args);
+                    case "infractions" -> infractions(sender, args);
+                    case "votes" -> votes(sender);
+                    case "vote" -> vote(sender, args);
+                    case "cleanup" -> cleanup(sender, args);
+                    default -> throw new IllegalArgumentException("Unknown duplicate command: " + action);
+                }
+                return null;
+            });
         } catch (SQLException exception) {
             plugin.getLogger().severe("Duplicate tracking database operation failed: " + exception.getMessage());
             plugin.messages().send(sender, "transaction-failed");
@@ -97,7 +114,8 @@ final class DuplicateMonitor {
             plugin.messages().send(sender, "case-none");
         }
         for (var item : cases) {
-            plugin.messages().send(sender, "case-entry", "case", item.id(), "token", item.token(), "details", item.details());
+            plugin.messages().send(sender, "case-entry", "case", item.id(), "token", item.token(),
+                "copies", Integer.toString(item.copies()), "details", item.details());
         }
     }
 
@@ -205,6 +223,47 @@ final class DuplicateMonitor {
         }
     }
 
+    private void cleanup(CommandSender sender, String[] args) {
+        if (!plugin.getConfig().getBoolean("anti-dupe.consumed-token-cleanup.enabled", true)) {
+            plugin.messages().send(sender, "cleanup-disabled");
+            return;
+        }
+        String cleanupCommand = plugin.getConfig().getString("anti-dupe.consumed-token-cleanup.command", "cleanup");
+        if (args.length != 3 || !(args[2].equalsIgnoreCase("remove") || args[2].equalsIgnoreCase("keep"))) {
+            plugin.messages().send(sender, "cleanup-usage", "command", commands.mainLabel(),
+                "cleanup-command", cleanupCommand);
+            return;
+        }
+        String token = args[1].toLowerCase(java.util.Locale.ROOT);
+        boolean remove = args[2].equalsIgnoreCase("remove");
+        boolean allowed = remove
+            ? admin(sender)
+            : sender.hasPermission("sinnercred.admin")
+                || sender instanceof Player player && plugin.hasTokenInInventory(player, token);
+        if (!allowed) {
+            if (!sender.hasPermission("sinnercred.admin")) {
+                plugin.messages().send(sender, "no-permission");
+            }
+            return;
+        }
+        SinnerCredPlugin.CreditTokenRecord record = plugin.getCreditRecord(token);
+        if (record == null) {
+            plugin.messages().send(sender, "record-not-found", "token", token);
+            return;
+        }
+        if (!SinnerCredPlugin.isConsumedStatus(record.status())) {
+            plugin.messages().send(sender, "cleanup-not-consumed");
+            return;
+        }
+        int count = plugin.resolveConsumedTokenItems(token, remove, sender.getName());
+        if (count < 0) {
+            plugin.messages().send(sender, "transaction-failed");
+            return;
+        }
+        plugin.messages().send(sender, "cleanup-complete", "token", token,
+            "action", remove ? "removed" : "kept as consumed", "count", Integer.toString(count));
+    }
+
     private void vote(CommandSender sender, String[] args) throws SQLException {
         if (!(sender instanceof Player player)) {
             plugin.messages().send(sender, "player-only");
@@ -237,7 +296,11 @@ final class DuplicateMonitor {
             var tally = store.tally(vote.id());
             String status = tally.ban() + tally.keep() < vote.minimumVotes() ? "NO_QUORUM"
                 : tally.ban() > tally.keep() ? "BAN_PENDING" : "KEEP";
-            store.setVoteStatus(vote.id(), "OPEN", status);
+            if (status.equals("KEEP")) {
+                plugin.applyKeptDuplicateVote(vote);
+            } else {
+                store.setVoteStatus(vote.id(), "OPEN", status);
+            }
             for (Player player : Bukkit.getOnlinePlayers()) {
                 plugin.messages().send(player, "vote-result", "player", vote.name(), "result", status,
                     "ban", Integer.toString(tally.ban()), "keep", Integer.toString(tally.keep()));

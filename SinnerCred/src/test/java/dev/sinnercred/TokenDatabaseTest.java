@@ -40,6 +40,37 @@ class TokenDatabaseTest {
     }
 
     @Test
+    void reloadReplacesStaleCachedBalancesAndTokenRecords() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID stalePlayer = UUID.randomUUID();
+        String id = UUID.randomUUID().toString();
+        var token = new SinnerCredPlugin.CreditTokenRecord(id, owner, "Owner", 12.5, "",
+            1, 0, "ACTIVE", "withdraw", "Holder", "world", "Created", "", 4);
+        try (TokenDatabase db = TokenDatabase.open(directory.toFile(), new YamlConfiguration())) {
+            db.save(Map.of(owner, 3.0), Map.of(owner, 5.0), Map.of(id, token));
+            Map<UUID, Double> coins = new HashMap<>(Map.of(stalePlayer, 9.0));
+            Map<UUID, Double> credits = new HashMap<>(Map.of(stalePlayer, 8.0));
+            Map<String, SinnerCredPlugin.CreditTokenRecord> tokens = new HashMap<>();
+            tokens.put("stale-token", token);
+
+            db.load(coins, credits, tokens);
+            assertFalse(coins.containsKey(stalePlayer));
+            assertFalse(credits.containsKey(stalePlayer));
+            assertFalse(tokens.containsKey("stale-token"));
+            assertEquals(3.0, db.balance(owner, false));
+
+            try (var update = db.connection().prepareStatement("UPDATE sc_balances SET coins = ? WHERE player_id = ?")) {
+                update.setDouble(1, 7.0);
+                update.setString(2, owner.toString());
+                update.executeUpdate();
+            }
+            assertEquals(7.0, db.balance(owner, false));
+            db.load(coins, credits, tokens);
+            assertEquals(7.0, coins.get(owner));
+        }
+    }
+
+    @Test
     void rejectsUnknownDatabaseTypeAndUnsafeFileName() {
         YamlConfiguration config = new YamlConfiguration();
         config.set("database.type", "invalid");
@@ -63,7 +94,7 @@ class TokenDatabaseTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "SINNERCRED_TEST_MYSQL_PORT", matches = "[0-9]+")
-    void mysqlStoresTransactionsCasesAndEnforcesSingleServerLock() throws Exception {
+    void mysqlStoresTransactionsAndAllowsConcurrentServerConnections() throws Exception {
         YamlConfiguration config = new YamlConfiguration();
         config.set("database.type", "mysql");
         config.set("database.mysql.host", "127.0.0.1");
@@ -86,9 +117,27 @@ class TokenDatabaseTest {
             tokens.put(token, new SinnerCredPlugin.CreditTokenRecord(token, player, "Player", 5, "",
                 1, 0, "ACTIVE", "withdraw", "Player", "world", "Created", "", 1));
             db.save(coins, credits, tokens);
-            assertThrows(java.sql.SQLException.class, () -> TokenDatabase.open(directory.toFile(), config));
+            try (TokenDatabase secondServer = TokenDatabase.open(directory.toFile(), config)) {
+                secondServer.withExclusiveState(() -> {
+                    Map<UUID, Double> secondCoins = new HashMap<>();
+                    Map<UUID, Double> secondCredits = new HashMap<>();
+                    Map<String, SinnerCredPlugin.CreditTokenRecord> secondTokens = new HashMap<>();
+                    secondServer.load(secondCoins, secondCredits, secondTokens);
+                    secondCoins.merge(player, 2.0, Double::sum);
+                    secondServer.save(secondCoins, secondCredits, secondTokens);
+                    return null;
+                });
+                db.withExclusiveState(() -> {
+                    Map<UUID, Double> refreshedCoins = new HashMap<>();
+                    Map<UUID, Double> refreshedCredits = new HashMap<>();
+                    Map<String, SinnerCredPlugin.CreditTokenRecord> refreshedTokens = new HashMap<>();
+                    db.load(refreshedCoins, refreshedCredits, refreshedTokens);
+                    assertEquals(3.0, refreshedCoins.get(player));
+                    return null;
+                });
+            }
             DuplicateCaseStore cases = new DuplicateCaseStore(db.connection());
-            var incident = cases.observe(UUID.randomUUID().toString(), "two copies", 1);
+            var incident = cases.observe(token, "two copies", 1);
             var confirmation = cases.confirm(incident.id(), player, "Player", "Admin", true, 1, 100, 1);
             assertEquals(1, confirmation.infractions());
             assertEquals(DuplicateCaseStore.VoteResult.ACCUSED, cases.vote(confirmation.voteId(), player, "ban", 1));
@@ -150,6 +199,56 @@ class TokenDatabaseTest {
         }
         try (TokenDatabase db = TokenDatabase.open(directory.toFile(), new YamlConfiguration())) {
             assertThrows(java.sql.SQLException.class, () -> db.load(new HashMap<>(), new HashMap<>(), new HashMap<>()));
+        }
+    }
+
+    @Test
+    void settlesKeepVoteAndAdjustedTokenAmountAtomically() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String id = UUID.randomUUID().toString();
+        var original = new SinnerCredPlugin.CreditTokenRecord(id, owner, "Owner", 5, "",
+            1, 0, "ACTIVE", "withdraw", "Owner", "world", "Created", "", 1);
+        try (TokenDatabase db = TokenDatabase.open(directory.toFile(), new YamlConfiguration())) {
+            db.save(Map.of(), Map.of(), Map.of(id, original));
+            DuplicateCaseStore cases = new DuplicateCaseStore(db.connection());
+            var incident = cases.observe(id, "three copies", 2, 3);
+            String voteId = cases.confirm(incident.id(), owner, "Owner", "Admin", true, 1, 100, 1).voteId();
+            var updated = new SinnerCredPlugin.CreditTokenRecord(id, owner, "Owner", 15, "",
+                1, 0, "ACTIVE", "withdraw", "Owner", "world", "Community vote kept 3 copies", "", 3);
+
+            db.settleKeepVote(voteId, updated);
+            assertEquals("KEEP", cases.confirmedCases(owner).getFirst().voteStatus());
+            assertThrows(java.sql.SQLException.class, () -> db.settleKeepVote(voteId, updated));
+
+            Map<String, SinnerCredPlugin.CreditTokenRecord> tokens = new HashMap<>();
+            db.load(new HashMap<>(), new HashMap<>(), tokens);
+            assertEquals(15, tokens.get(id).amount());
+            assertEquals("Community vote kept 3 copies", db.history(id).getFirst().event());
+        }
+    }
+
+    @Test
+    void upgradesExistingCaseTableWithCopyCount() throws Exception {
+        Path databaseFile = directory.resolve("sinnercred.db");
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + databaseFile);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("CREATE TABLE sc_cases (id VARCHAR(36) PRIMARY KEY, token_id VARCHAR(36) NOT NULL, "
+                + "detected_at BIGINT NOT NULL, details VARCHAR(4000) NOT NULL, active INTEGER NOT NULL, "
+                + "accused_id VARCHAR(36) NOT NULL, accused_name VARCHAR(255) NOT NULL, confirmed_by VARCHAR(255) NOT NULL)");
+        }
+
+        try (TokenDatabase db = TokenDatabase.open(directory.toFile(), new YamlConfiguration())) {
+            var incident = new DuplicateCaseStore(db.connection()).observe("token", "four copies", 1, 4);
+            assertEquals(4, new DuplicateCaseStore(db.connection()).unconfirmedCases(1).getFirst().copies());
+            assertEquals("token", incident.token());
+            try (var columns = db.connection().getMetaData().getColumns(db.connection().getCatalog(), null, "sc_cases", null)) {
+                java.util.Set<String> names = new java.util.HashSet<>();
+                while (columns.next()) {
+                    names.add(columns.getString("COLUMN_NAME").toLowerCase(java.util.Locale.ROOT));
+                }
+                assertTrue(names.contains("copy_count"));
+                assertTrue(names.contains("last_observed_at"));
+            }
         }
     }
 }

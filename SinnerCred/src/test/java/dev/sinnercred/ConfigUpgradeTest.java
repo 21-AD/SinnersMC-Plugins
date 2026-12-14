@@ -31,7 +31,20 @@ class ConfigUpgradeTest {
         assertTrue(config.getBoolean("anti-dupe.vote.enabled"));
         assertTrue(config.isSet("database.mysql.host"));
         assertTrue(config.isSet("anti-dupe.vote.threshold"));
+        assertTrue(config.getBoolean("anti-dupe.consumed-token-cleanup.enabled"));
+        assertEquals("cleanup", config.getString("anti-dupe.consumed-token-cleanup.command"));
         assertFalse(SinnerCredPlugin.materializeDatabaseSettings(config));
+    }
+
+    @Test
+    void preservesDisabledConsumedTokenCleanupAndCustomCommand() {
+        YamlConfiguration config = oldConfig();
+        config.set("anti-dupe.consumed-token-cleanup.enabled", false);
+        config.set("anti-dupe.consumed-token-cleanup.command", "purge");
+
+        assertTrue(SinnerCredPlugin.materializeDatabaseSettings(config));
+        assertFalse(config.getBoolean("anti-dupe.consumed-token-cleanup.enabled"));
+        assertEquals("purge", config.getString("anti-dupe.consumed-token-cleanup.command"));
     }
 
     @Test

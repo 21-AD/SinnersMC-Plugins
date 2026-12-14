@@ -42,11 +42,18 @@ final class CommandRegistry {
         config.load(file);
         mainActions = actions(config, "subcommands", Set.of("balance", "pay", "gui", "coins", "credits", "addcoins",
             "setcoins", "takecoins", "addcredits", "setcredits", "takecredits", "withdraw", "inspect", "lookup", "restore", "reload",
-            "cases", "confirm", "dismiss", "infractions", "votes", "vote"));
+            "cases", "confirm", "dismiss", "infractions", "votes", "vote", "cleanup"));
         Map<String, String> withDefaults = new HashMap<>(mainActions);
         for (String action : List.of("cases", "confirm", "dismiss", "infractions", "votes", "vote")) {
             if (!config.isSet("subcommands." + action) && withDefaults.putIfAbsent(action, action) != null) {
                 throw new InvalidConfigurationException("Default subcommand conflicts with an existing alias: " + action);
+            }
+        }
+        if (plugin.getConfig().getBoolean("anti-dupe.consumed-token-cleanup.enabled", true)) {
+            String cleanupCommand = normalizedLabel(plugin.getConfig().getString(
+                "anti-dupe.consumed-token-cleanup.command", "cleanup"));
+            if (withDefaults.putIfAbsent(cleanupCommand, "cleanup") != null) {
+                throw new InvalidConfigurationException("Consumed-token cleanup command conflicts with another subcommand: " + cleanupCommand);
             }
         }
         mainActions = Map.copyOf(withDefaults);
@@ -159,6 +166,10 @@ final class CommandRegistry {
     String coinAction(String label) { return coinActions.get(label.toLowerCase(Locale.ROOT)); }
     String mainAlias(String action) {
         return mainActions.entrySet().stream().filter(entry -> entry.getValue().equals(action))
+            .map(Map.Entry::getKey).sorted().findFirst().orElse(null);
+    }
+    String creditAlias(String action) {
+        return creditActions.entrySet().stream().filter(entry -> entry.getValue().equals(action))
             .map(Map.Entry::getKey).sorted().findFirst().orElse(null);
     }
 
