@@ -1,0 +1,120 @@
+# SinnerCosmetics and SinnerAntiDupe
+
+These are separate Paper plugins. SinnerAntiDupe is a reusable item-token service and does not depend on SinnerCred. SinnerCosmetics requires that service and uses it to issue and redeem one-use tickets.
+
+## Requirements and build
+
+- Paper 26.3 on Java 25.
+- EcoItems 2026.50 or a compatible version for cosmetic icons, models, and pack migration.
+- Gradle 9.6.1 or newer.
+
+From this directory, build both plugins and run their tests:
+
+```powershell
+.\gradlew.bat build
+```
+
+Artifacts:
+
+- `SinnerAntiDupe/build/libs/SinnerAntiDupe-0.1.0.jar`
+- `SinnerCosmetics/build/libs/SinnerCosmetics-0.1.0.jar`
+
+The Paper API dependency follows the repository's existing `26.3.build.+` convention. EcoItems is accessed through its public API via a compatibility-safe reflective hook; its JAR is not bundled or required at compile time.
+
+## Install and network storage
+
+Install **both JARs on every Paper backend**. Do not install them on BungeeCord: item inventories, equipment, and wing visuals are Paper-side. Install EcoItems on those backends too to enable the cosmetics catalog and resource-pack import. SinnerAntiDupe can run without EcoItems.
+
+For a single backend, the default SQLite databases are suitable. For a network, configure **both** plugins on every backend to use the same MySQL server and database settings for that plugin. Keep the SinnerAntiDupe database shared across servers so token issuance, consumption, copy votes, and revocations are network-wide. Keep the SinnerCosmetics database shared so ownership, trades, and equipped selections are network-wide. Do not share SQLite database files between servers.
+
+EcoItems is an optional soft dependency for plugin startup, but it is required to resolve cosmetic items and import packs. SinnerCosmetics will stay enabled without EcoItems, but item-based cosmetics and ticket issuance will be unavailable.
+
+## SinnerAntiDupe
+
+The plugin stores a hidden, random token in each registered item's Paper Persistent Data Container and stores its status in SQLite or MySQL.
+
+### Register and issue items
+
+- Hold exactly one untagged item and run `/sinnerdupeguard tag [item-type]` to tag that item.
+- Hold a template item and run `/sinnerdupeguard register <key>`. The template is saved in `plugins/SinnerAntiDupe/config.yml`.
+- Run `/sinnerdupeguard give <key> <online-player>` to mint a new item with a fresh token. Use this command, rather than a static copied item, when configuring a crate reward.
+- Other Paper plugins can use the registered `DupeGuardService` to issue uniquely-tokenized items and atomically consume them. Cosmetics uses this service for tickets.
+- Inspect an item with `/sinnerdupeguard inspect` or a record with `/sinnerdupeguard inspect <token-id>`.
+
+The item being tagged must be a single item. This gives each issuance a unique token; stackable copies are counted by the scanner and can be allowed through review.
+
+### Duplicate review
+
+The scanner checks online player inventories and ender chests, inventories in loaded chunks, dropped items, and item frames. It does not load offline player data or unloaded chunks, and does not recursively inspect items nested inside containers such as shulker boxes.
+
+- `/sinnerdupeguard cases` lists open cases.
+- `/sinnerdupeguard vote <token-id> <keep|revoke>` lets each player vote once per case. The default threshold is three matching votes; change `anti-dupe.vote.threshold` in the plugin config.
+- `/sinnerdupeguard resolve <token-id> <keep|revoke|dismiss>` lets staff make the final decision directly.
+- A `keep` decision updates the token's allowed copy count and remaining uses to the observed total. If the case reopens with a larger count, the prior votes are cleared.
+- A `revoke` decision invalidates the token and removes matching copies visible on that backend. Other backends remove their visible copies when their next scan sees the shared revocation. Revocation does not automatically punish the token's original owner: staff can use `/sinnerdupeguard confirm <revoked-token-id> <known-player>` after identifying the responsible player. This records a confirmed infraction and runs `anti-dupe.punishments` through the console; the list is empty by default. Commands support `{player}`, `{uuid}`, and `{count}` placeholders. Use `/sinnerdupeguard infractions <known-player>` to check the confirmed count.
+- `dismiss` closes a case without changing the item record.
+
+Revocation only removes items in locations the backend can currently inspect. Integrations should validate/consume protected items through the service rather than trusting their visible appearance.
+
+## SinnerCosmetics
+
+### Add cosmetics to the catalog
+
+After EcoItems has migrated the pack, add its exact EcoItems item ID to `plugins/SinnerCosmetics/cosmetics.yml` or use:
+
+```text
+/sinnercosmetics add <id> <armor|tools|wings|future_items> <subsection> <slot> <ecoitem-id> [true|false]
+```
+
+Valid slots:
+
+- Armor: `HEAD`, `CHEST`, `LEGS`, `FEET`
+- Tools: `HAND`, `OFF_HAND`
+- Wings: `WINGS`
+- Future items: `NONE`
+
+Example:
+
+```yaml
+cosmetics:
+  infernal-hat:
+    name: Infernal Rune Moth Hat
+    category: ARMOR
+    subsection: Head
+    slot: HEAD
+    ecoitem: your-actual-ecoitems-id
+    tradeable: true
+  aether-wings:
+    name: Aether Wings
+    category: WINGS
+    subsection: Wings
+    slot: WINGS
+    ecoitem: your-actual-wing-ecoitems-id
+    tradeable: true
+```
+
+Use the exact IDs shown by your EcoItems setup; imported IDs can differ from the source pack IDs. Categories are **Armor**, **Tools**, **Wings**, and **Future Items**. Armor and tools are grouped into subsections from the catalog. The GUI uses the corresponding EcoItems items as category and skin icons, and shows each skin as Locked, Unlocked, or Equipped.
+
+### Import ItemsAdder resource-pack ZIPs
+
+1. Back up the server and EcoItems configuration.
+2. Copy one or more ItemsAdder-format ZIPs into `plugins/SinnerCosmetics/imports/`.
+3. Run `/sinnercosmetics import <file.zip>` for one pack or `/sinnercosmetics import all` to stage every ZIP in that folder.
+
+The importer accepts the ItemsAdder layouts used by the supplied packs (`plugins/ItemsAdder/` and `ItemsAdder Setup/ItemsAdder/`). It validates archive paths and expanded size, extracts into `plugins/EcoItems/migrations/ItemsAdder/<pack-name>/`, and dispatches EcoItems' native `/ecoitems migrate itemsadder` command. Review the EcoItems console output and migrated items before adding catalog entries. Migration converts the ItemsAdder content; it does not guess cosmetic categories, target slots, or resulting EcoItems IDs.
+
+The source ZIPs and EcoItems JAR are not included in this repository. Custom resource-pack textures/models require the applicable EcoItems paid features.
+
+### Tickets, trading, and equipment
+
+- `/sinnercosmetics ticket <online-player> <cosmetic-id>` issues a uniquely tokenized ticket. Configure this command as a crate reward; it avoids a dependency on an unknown crate plugin.
+- Right-click a ticket or run `/sinnercosmetics redeem` to unlock the skin. Redemption uses the anti-dupe token and removes one ticket only after the unlock has been saved.
+- `/sinnercosmetics menu` opens the category/subcategory GUI. Click an unlocked skin to equip it; a matching armor or tool item must be equipped.
+- `/sinnercosmetics trade <cosmetic-id>` returns a new ticket for an owned skin configured with `tradeable: true`. The ownership is removed, so that skin becomes Locked again until its ticket is redeemed. Inventory overflow drops the ticket safely.
+- `/sinnercosmetics equip <cosmetic-id>` and `/sinnercosmetics unequip <slot>` are also available.
+
+Armor/tool skins overlay only the item's model components. The existing item stack, enchantments, and other metadata are preserved and restored when the skin is changed or removed. Wings use a separate equipment slot and a Paper `ItemDisplay`; flight is enabled only while wings are equipped and the player's prior flight state is restored on unequip or plugin shutdown.
+
+## Verification
+
+Run `.\gradlew.bat build` from this directory. Tests cover one-use/idempotent token consumption, duplicate keep-vote copy counts and reopened cases, cosmetic trade locking/persistence, catalog validation, and safe ZIP extraction. A live EcoItems migration, resource-pack rendering, and multi-backend MySQL test still require a configured Paper test server.

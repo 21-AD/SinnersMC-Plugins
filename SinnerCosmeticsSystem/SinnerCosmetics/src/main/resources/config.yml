@@ -1,0 +1,27 @@
+database:
+  type: sqlite
+  sqlite-file: sinner-cosmetics.db
+  mysql:
+    host: localhost
+    port: 3306
+    database: sinner_cosmetics
+    username: sinner_cosmetics
+    password: ""
+    ssl-mode: REQUIRED
+ticket:
+  material: PAPER
+  name: "<light_purple><bold>Cosmetic Ticket"
+  lore:
+    - "<gray>Skin: <white>{name}"
+    - "<gray>Right-click to redeem."
+gui:
+  title: "<dark_purple><bold>Sinner Cosmetics"
+  rows: 6
+  accent: PURPLE_STAINED_GLASS_PANE
+  filler: BLACK_STAINED_GLASS_PANE
+flight:
+  enabled: true
+wing-display:
+  enabled: true
+  height: 1.0
+  behind: 0.45
