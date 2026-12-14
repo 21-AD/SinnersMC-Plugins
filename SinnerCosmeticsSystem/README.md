@@ -16,8 +16,8 @@ From this directory, build both plugins and run their tests:
 
 Artifacts:
 
-- `SinnerAntiDupe/build/libs/SinnerAntiDupe-0.1.0.jar`
-- `SinnerCosmetics/build/libs/SinnerCosmetics-0.1.0.jar`
+- `SinnerAntiDupe/build/libs/SinnerAntiDupe-<version>.jar`
+- `SinnerCosmetics/build/libs/SinnerCosmetics-<version>.jar`
 
 The Paper API dependency follows the repository's existing `26.3.build.+` convention. EcoItems is accessed through its public API via a compatibility-safe reflective hook; its JAR is not bundled or required at compile time.
 
@@ -120,7 +120,9 @@ Armor/tool skins overlay only the item's model components. The existing item sta
 
 Run `.\gradlew.bat build` from this directory. Tests cover one-use/idempotent token consumption, duplicate keep-vote copy counts and reopened cases, cosmetic trade locking/persistence, catalog validation, and safe ZIP extraction. A live EcoItems migration, resource-pack rendering, and multi-backend MySQL test still require a configured Paper test server.
 
-The GitHub Actions workflow builds and tests both plugins on pushes to the `SinnerCosmetics` branch and publishes stable JARs:
+Each successful GitHub update build advances the minor version of both plugins by `0.1.0`, updates their `Update/version.txt` manifests, and includes those versions in the Discord announcement. On startup, SinnerCosmetics and SinnerAntiDupe each check their GitHub manifest and log when a newer version is available.
+
+The GitHub Actions workflow builds and tests both plugins on qualifying pushes to `main` or `SinnerCosmetics` and publishes stable JARs:
 
 - [SinnerCosmetics.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar)
 - [SinnerAntiDupe.jar](https://github.com/21-AD/SinnersMC-Plugins/raw/refs/heads/SinnerCosmetics/SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar)

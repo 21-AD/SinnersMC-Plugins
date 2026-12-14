@@ -1,6 +1,7 @@
 package dev.sinnercred;
 
 import dev.sinnercred.hook.HookManager;
+import io.papermc.paper.plugin.configuration.PluginMeta;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -59,6 +60,9 @@ class PluginStartupTest {
         doReturn(directory.toFile()).when(plugin).getDataFolder();
         doReturn(server).when(plugin).getServer();
         doReturn("SinnerCred").when(plugin).getName();
+        PluginMeta pluginMeta = mock(PluginMeta.class);
+        when(pluginMeta.getVersion()).thenReturn("0.1.0");
+        doReturn(pluginMeta).when(plugin).getPluginMeta();
         doReturn(Logger.getAnonymousLogger()).when(plugin).getLogger();
         doReturn(new YamlConfiguration()).when(plugin).getConfig();
         doNothing().when(plugin).saveDefaultConfig();
@@ -73,6 +77,7 @@ class PluginStartupTest {
         }).when(plugin).saveResource(anyString(), eq(false));
         when(server.getPluginManager()).thenReturn(plugins);
         when(server.getServicesManager()).thenReturn(services);
+        when(server.getScheduler()).thenReturn(scheduler);
         when(server.getCommandMap()).thenReturn(map);
         when(map.getKnownCommands()).thenReturn(known);
         when(map.getCommand(anyString())).thenAnswer(invocation -> known.get(invocation.getArgument(0)));

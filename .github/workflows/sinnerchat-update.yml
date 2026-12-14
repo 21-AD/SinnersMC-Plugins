@@ -4,8 +4,11 @@ on:
   push:
     branches:
       - main
+      - SinnerCosmetics
     paths:
       - '.github/workflows/sinnerchat-update.yml'
+      - '.github/scripts/bump-minor-version.sh'
+      - '.github/scripts/push-update-commit.sh'
       - 'SinnerChat/build.gradle.kts'
       - 'SinnerChat/settings.gradle.kts'
       - 'SinnerChat/src/main/**'
@@ -37,8 +40,16 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
+      - name: Increment minor version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(bash .github/scripts/bump-minor-version.sh SinnerChat/build.gradle.kts)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Build and test plugin
-        run: gradle -p SinnerChat build --no-daemon
+        run: gradle -p SinnerChat -PupdateBranch="$GITHUB_REF_NAME" build --no-daemon
 
       - name: Prepare stable update jar
         id: artifact
@@ -51,6 +62,7 @@ jobs:
           version="${version%.jar}"
           mkdir -p SinnerChat/Update
           cp "$artifact" SinnerChat/Update/SinnerChat.jar
+          printf '%s\n' "$version" > SinnerChat/Update/version.txt
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Commit updated jar
@@ -59,18 +71,24 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add SinnerChat/build.gradle.kts
           git add SinnerChat/Update/SinnerChat.jar
+          git add SinnerChat/Update/version.txt
           if git diff --cached --quiet; then
             echo 'The update jar is already current.'
             exit 0
           fi
-          git commit -m "[SinnerChat-UPDATE] v${{ steps.artifact.outputs.version }}"
-          git push
+          git commit \
+            -m "[SinnerChat-UPDATE] v${{ steps.artifact.outputs.version }}" \
+            -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          bash .github/scripts/push-update-commit.sh "$GITHUB_REF_NAME"
 
       - name: Announce update on Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           VERSION: ${{ steps.artifact.outputs.version }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -78,7 +96,7 @@ jobs:
             echo "::warning::DISCORD_WEBHOOK_URL is not configured; Discord announcement skipped."
             exit 0
           fi
-          download_url='https://github.com/21-AD/SinnersMC-Plugins/blob/main/SinnerChat/Update/SinnerChat.jar'
+          download_url="https://github.com/${REPOSITORY}/blob/${BRANCH_NAME}/SinnerChat/Update/SinnerChat.jar"
           payload="$(jq -n \
             --arg version "$VERSION" \
             --arg download "$download_url" \

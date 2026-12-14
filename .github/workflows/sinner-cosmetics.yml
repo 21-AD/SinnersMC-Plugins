@@ -7,7 +7,19 @@ on:
       - SinnerCosmetics
     paths:
       - '.github/workflows/sinner-cosmetics.yml'
-      - 'SinnerCosmeticsSystem/**'
+      - '.github/scripts/bump-minor-version.sh'
+      - '.github/scripts/push-update-commit.sh'
+      - 'SinnerCosmeticsSystem/build.gradle.kts'
+      - 'SinnerCosmeticsSystem/settings.gradle.kts'
+      - 'SinnerCosmeticsSystem/gradle/**'
+      - 'SinnerCosmeticsSystem/gradlew'
+      - 'SinnerCosmeticsSystem/gradlew.bat'
+      - 'SinnerCosmeticsSystem/SinnerAntiDupe/build.gradle.kts'
+      - 'SinnerCosmeticsSystem/SinnerAntiDupe/src/main/**'
+      - 'SinnerCosmeticsSystem/SinnerAntiDupe/src/test/**'
+      - 'SinnerCosmeticsSystem/SinnerCosmetics/build.gradle.kts'
+      - 'SinnerCosmeticsSystem/SinnerCosmetics/src/main/**'
+      - 'SinnerCosmeticsSystem/SinnerCosmetics/src/test/**'
       - '!SinnerCosmeticsSystem/SinnerAntiDupe/Update/**'
       - '!SinnerCosmeticsSystem/SinnerCosmetics/Update/**'
   workflow_dispatch:
@@ -37,8 +49,15 @@ jobs:
         with:
           gradle-version: '9.8.1'
 
+      - name: Increment minor versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/bump-minor-version.sh SinnerCosmeticsSystem/SinnerCosmetics/build.gradle.kts
+          bash .github/scripts/bump-minor-version.sh SinnerCosmeticsSystem/SinnerAntiDupe/build.gradle.kts
+
       - name: Build and test both plugins
-        run: gradle -p SinnerCosmeticsSystem build --no-daemon
+        run: gradle -p SinnerCosmeticsSystem -PupdateBranch="$GITHUB_REF_NAME" build --no-daemon
 
       - name: Prepare stable update jars
         id: artifacts
@@ -56,6 +75,8 @@ jobs:
           mkdir -p SinnerCosmeticsSystem/SinnerCosmetics/Update SinnerCosmeticsSystem/SinnerAntiDupe/Update
           cp "$cosmetics_artifact" SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar
           cp "$antidupe_artifact" SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar
+          printf '%s\n' "$cosmetics_version" > SinnerCosmeticsSystem/SinnerCosmetics/Update/version.txt
+          printf '%s\n' "$antidupe_version" > SinnerCosmeticsSystem/SinnerAntiDupe/Update/version.txt
           echo "cosmetics_version=$cosmetics_version" >> "$GITHUB_OUTPUT"
           echo "antidupe_version=$antidupe_version" >> "$GITHUB_OUTPUT"
 
@@ -65,8 +86,12 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add SinnerCosmeticsSystem/SinnerCosmetics/build.gradle.kts
+          git add SinnerCosmeticsSystem/SinnerAntiDupe/build.gradle.kts
           git add SinnerCosmeticsSystem/SinnerCosmetics/Update/SinnerCosmetics.jar
           git add SinnerCosmeticsSystem/SinnerAntiDupe/Update/SinnerAntiDupe.jar
+          git add SinnerCosmeticsSystem/SinnerCosmetics/Update/version.txt
+          git add SinnerCosmeticsSystem/SinnerAntiDupe/Update/version.txt
           if git diff --cached --quiet; then
             echo 'The update jars are already current.'
             exit 0
@@ -74,7 +99,7 @@ jobs:
           git commit \
             -m "[SinnerCosmetics-UPDATE] Cosmetics v${{ steps.artifacts.outputs.cosmetics_version }}, AntiDupe v${{ steps.artifacts.outputs.antidupe_version }}" \
             -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
-          git push
+          bash .github/scripts/push-update-commit.sh "$GITHUB_REF_NAME"
 
       - name: Announce updates on Discord
         env:

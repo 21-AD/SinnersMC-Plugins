@@ -16,10 +16,10 @@ Run the build with Gradle 9.2.1 or newer and Java 25:
 gradle build
 ```
 
-The plugin JAR is written to `build/libs/SinnerChat-0.1.0.jar`. Run `gradle test` for the automated tests. The combined [runtime-check](../runtime-check/README.md) starts both plugins on an isolated server but does not install optional integrations.
+The plugin JAR is written to `build/libs/SinnerChat-<version>.jar`. Run `gradle test` for the automated tests. The combined [runtime-check](../runtime-check/README.md) starts both plugins on an isolated server but does not install optional integrations.
 
-On pushes to `main` that change the plugin build or source, GitHub Actions copies the built jar to `Update/SinnerChat.jar`.
-The SinnerChat update workflow also posts an embed announcement to Discord when the repository Actions secret `DISCORD_WEBHOOK_URL` is configured.
+On qualifying pushes to `main` or `SinnerCosmetics`, GitHub Actions copies the built jar to `Update/SinnerChat.jar`.
+Each successful update build advances the minor version by `0.1.0`, updates `Update/version.txt`, and posts that same version in the Discord announcement when the repository Actions secret `DISCORD_WEBHOOK_URL` is configured. On startup, SinnerChat checks that GitHub version manifest and logs when a newer version is available.
 
 ## Formatting
 

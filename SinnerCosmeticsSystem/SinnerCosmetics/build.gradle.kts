@@ -4,6 +4,7 @@ plugins {
 
 group = "dev.sinnercosmetics"
 version = "0.1.0"
+val updateBranch = providers.gradleProperty("updateBranch").orElse("SinnerCosmetics")
 
 java {
     toolchain {
@@ -30,6 +31,9 @@ tasks.processResources {
     filteringCharset = "UTF-8"
     filesMatching("plugin.yml") {
         expand("version" to project.version)
+    }
+    filesMatching("update.properties") {
+        expand("updateBranch" to updateBranch.get())
     }
 }
 

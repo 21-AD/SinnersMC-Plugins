@@ -15,6 +15,7 @@ import dev.sinnerchat.integration.BetterGuiHook;
 import dev.sinnerchat.integration.PlaceholderApiHook;
 import dev.sinnerchat.integration.VaultCurrencyHook;
 import dev.sinnerchat.profile.ChatProfileStore;
+import dev.sinnermc.update.SinnerUpdateChecker;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -79,6 +80,7 @@ public final class SinnerChatPlugin extends JavaPlugin {
         getCommand("chatgradient").setExecutor(gradientCommand);
         getCommand("chatgradient").setTabCompleter(gradientCommand);
         getLogger().info("SinnerChat enabled with local chat transport.");
+        SinnerUpdateChecker.check(this);
     }
 
     private void ensureBundledEmberColor() {

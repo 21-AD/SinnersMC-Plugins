@@ -1,5 +1,6 @@
 package dev.sinnerdupeguard;
 
+import dev.sinnermc.update.SinnerUpdateChecker;
 import dev.sinnerdupeguard.api.DupeGuardService;
 import dev.sinnerdupeguard.api.TokenInfo;
 import org.bukkit.NamespacedKey;
@@ -36,6 +37,7 @@ public final class DupeGuardPlugin extends JavaPlugin implements DupeGuardServic
         int interval = Math.max(10, getConfig().getInt("anti-dupe.scan-interval-seconds", 30));
         scanner = new DupeScanner(this, storage);
         scanner.runTaskTimer(this, interval * 20L, interval * 20L);
+        SinnerUpdateChecker.check(this);
     }
 
     @Override

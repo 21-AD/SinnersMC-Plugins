@@ -1,5 +1,6 @@
 package dev.sinnercosmetics;
 
+import dev.sinnermc.update.SinnerUpdateChecker;
 import dev.sinnerdupeguard.api.DupeGuardService;
 import dev.sinnerdupeguard.api.TokenInfo;
 import net.kyori.adventure.text.Component;
@@ -75,6 +76,7 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
         getCommand("sinnercosmetics").setExecutor(command);
         getCommand("sinnercosmetics").setTabCompleter(command);
         Bukkit.getOnlinePlayers().forEach(equipment::applySaved);
+        SinnerUpdateChecker.check(this);
     }
 
     @Override
