@@ -11,20 +11,40 @@ final class SpatialGif {
     static final int WIDTH = 24;
     static final int HEIGHT = 16;
     static final int MAX_FRAMES = 16;
+    static final int MAX_GIFS = 10;
+    private static final int MAX_PACKED_VALUES = 1536;
     private static final int COLORS = 15;
 
     private SpatialGif() {}
 
+    static Format formatFor(int count) {
+        if (count < 1 || count > MAX_GIFS) {
+            throw new IllegalArgumentException("Invalid number of spatial GIFs: " + count);
+        }
+        if (count <= 2) {
+            return new Format(WIDTH, HEIGHT, MAX_FRAMES);
+        }
+        int width = 16;
+        int height = 12;
+        int frames = Math.min(MAX_FRAMES, MAX_PACKED_VALUES / (count * width * height / 8));
+        return new Format(width, height, frames);
+    }
+
     static Encoded encode(List<BufferedImage> frames, int frameTicks, Integer background) {
-        int[] pixels = new int[frames.size() * WIDTH * HEIGHT];
+        if (frames.isEmpty()) {
+            throw new IllegalArgumentException("Spatial GIF needs at least one frame");
+        }
+        int width = frames.getFirst().getWidth();
+        int height = frames.getFirst().getHeight();
+        int[] pixels = new int[frames.size() * width * height];
         Map<Integer, Integer> histogram = new TreeMap<>();
         int offset = 0;
         for (BufferedImage frame : frames) {
-            if (frame.getWidth() != WIDTH || frame.getHeight() != HEIGHT) {
+            if (frame.getWidth() != width || frame.getHeight() != height) {
                 throw new IllegalArgumentException("Unexpected spatial GIF frame size");
             }
-            for (int y = 0; y < HEIGHT; y++) {
-                for (int x = 0; x < WIDTH; x++) {
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
                     int argb = frame.getRGB(x, y);
                     int alpha = argb >>> 24;
                     int rgb = argb & 0xFFFFFF;
@@ -80,7 +100,7 @@ final class SpatialGif {
             int index = pixels[i] == -1 ? 0 : closest(pixels[i], palette) + 1;
             packed[i / 8] |= index << ((i % 8) * 4);
         }
-        return new Encoded(frames.size(), frameTicks, palette, packed);
+        return new Encoded(width, height, frames.size(), frameTicks, palette, packed);
     }
 
     private static int composite(int rgb, int background, int alpha) {
@@ -140,5 +160,6 @@ final class SpatialGif {
         return count * (max - min);
     }
 
-    record Encoded(int frameCount, int frameTicks, int[] palette, int[] pixels) {}
+    record Format(int width, int height, int maxFrames) {}
+    record Encoded(int width, int height, int frameCount, int frameTicks, int[] palette, int[] pixels) {}
 }

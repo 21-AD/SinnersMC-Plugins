@@ -114,6 +114,12 @@ public final class AnimatedGlyphService {
             throw new IOException("No .gif files found in " + gifDirectory);
         }
         Map<String, SpatialConfig> spatialConfigs = readSpatialConfigs();
+        SpatialGif.Format spatialFormat = spatialConfigs.isEmpty() ? null : SpatialGif.formatFor(spatialConfigs.size());
+        if (spatialFormat != null && spatialConfigs.size() > 2) {
+            plugin.getLogger().info("Using " + spatialFormat.width() + "x" + spatialFormat.height()
+                + " pixels and up to " + spatialFormat.maxFrames() + " frames per spatial GIF for "
+                + spatialConfigs.size() + " chat colors.");
+        }
         for (var entry : spatialConfigs.entrySet()) {
             boolean present = inputGifs.stream().map(path -> normalizeName(path.getFileName().toString()))
                 .anyMatch(name -> VALID_NAME.matcher(name).matches() && name.equals(entry.getValue().gif()));
@@ -153,7 +159,7 @@ public final class AnimatedGlyphService {
             GifAnimation animation = readGif(inputGif);
             for (var entry : spatialConfigs.entrySet()) {
                 if (entry.getValue().gif().equals(name)) {
-                    spatialColors.put(entry.getKey(), sampleSpatialGif(animation, entry.getValue().background()));
+                    spatialColors.put(entry.getKey(), sampleSpatialGif(animation, entry.getValue().background(), spatialFormat));
                 }
             }
             List<BufferedImage> sampledFrames = sampleFrames(animation);
@@ -278,8 +284,8 @@ public final class AnimatedGlyphService {
             }
             result.put(id, new SpatialConfig(gif, background));
         }
-        if (result.size() > 2) {
-            throw new IOException("At most two chat colors may use spatial GIF mode in one resource pack.");
+        if (result.size() > SpatialGif.MAX_GIFS) {
+            throw new IOException("At most " + SpatialGif.MAX_GIFS + " chat colors may use spatial GIF mode in one resource pack.");
         }
         return result;
     }
@@ -332,7 +338,7 @@ public final class AnimatedGlyphService {
         return ((int) (red / alpha) << 16) | ((int) (green / alpha) << 8) | (int) (blue / alpha);
     }
 
-    private void loadGlyphIndex() {
+    void loadGlyphIndex() {
         if (!Files.isRegularFile(glyphIndexPath)) {
             glyphs = Map.of();
             chatColorIds = Map.of();
@@ -372,7 +378,7 @@ public final class AnimatedGlyphService {
         if (spatialSection != null) {
             for (String id : spatialSection.getKeys(false)) {
                 int paletteId = spatialSection.getInt(id, -1);
-                if (paletteId >= 0 && paletteId < 2) {
+                if (paletteId >= 0 && paletteId < SpatialGif.MAX_GIFS) {
                     spatial.put(id, paletteId);
                 }
             }
@@ -408,18 +414,18 @@ public final class AnimatedGlyphService {
         return Map.copyOf(ids);
     }
 
-    private SpatialGif.Encoded sampleSpatialGif(GifAnimation animation, Integer background) {
+    private SpatialGif.Encoded sampleSpatialGif(GifAnimation animation, Integer background, SpatialGif.Format format) {
         long duration = animation.frames().stream().mapToLong(GifFrame::durationMillis).sum();
         int count = animation.frames().size() == 1 ? 1
-            : Math.min(SpatialGif.MAX_FRAMES, Math.max(2, (int) Math.round((double) duration / (frameTimeTicks * 50L))));
+            : Math.min(format.maxFrames(), Math.max(2, (int) Math.round((double) duration / (frameTimeTicks * 50L))));
         int ticks = Math.max(1, (int) Math.round((double) duration / (count * 50L)));
         List<BufferedImage> frames = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             BufferedImage source = frameAt(animation.frames(), duration * i / count).image();
-            BufferedImage frame = new BufferedImage(SpatialGif.WIDTH, SpatialGif.HEIGHT, BufferedImage.TYPE_INT_ARGB);
+            BufferedImage frame = new BufferedImage(format.width(), format.height(), BufferedImage.TYPE_INT_ARGB);
             Graphics2D graphics = frame.createGraphics();
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            graphics.drawImage(source, 0, 0, SpatialGif.WIDTH, SpatialGif.HEIGHT, null);
+            graphics.drawImage(source, 0, 0, format.width(), format.height(), null);
             graphics.dispose();
             frames.add(frame);
         }
@@ -649,15 +655,19 @@ public final class AnimatedGlyphService {
         StringBuilder data = new StringBuilder();
         StringBuilder cases = new StringBuilder();
         StringBuilder counts = new StringBuilder();
+        StringBuilder metadata = new StringBuilder();
+        SpatialGif.Encoded first = colors.values().iterator().next();
+        int width = first.width();
+        int height = first.height();
         int id = 0, offset = 0;
         for (SpatialGif.Encoded gif : colors.values()) {
+            if (gif.width() != width || gif.height() != height) {
+                throw new IllegalArgumentException("Spatial GIF dimensions must match within a resource pack.");
+            }
             counts.append("    if (id == ").append(id).append(") return ").append(gif.frameCount()).append(";\n");
+            metadata.append("    if (id == ").append(id).append(") { offset = ").append(offset)
+                .append("; frames = ").append(gif.frameCount()).append("; ticks = ").append(gif.frameTicks()).append("; }\n");
             cases.append("    if (id == ").append(id).append(") {\n")
-                .append("        int frame = int(mod(floor(GameTime * 24000.0 / ").append(gif.frameTicks())
-                .append(".0), ").append(gif.frameCount()).append(".0));\n")
-                .append("        int pixel = frame * 384 + y * 24 + x;\n")
-                .append("        uint packed = spatialData[").append(offset).append(" + pixel / 8];\n")
-                .append("        int color = int((packed >> uint((pixel % 8) * 4)) & 15u);\n")
                 .append("        switch (color) {\n");
             for (int i = 0; i < gif.palette().length; i++) {
                 cases.append("            case ").append(i + 1).append(": return vec4(")
@@ -678,9 +688,15 @@ public final class AnimatedGlyphService {
             + "vec4 spatialGifColor(int id) {\n"
             + "    vec2 scale = max(ScreenSize * vec2(abs(ProjMat[0][0]), abs(ProjMat[1][1])) * 0.5, vec2(0.001));\n"
             + "    vec2 pos = gl_FragCoord.xy / scale;\n"
-            + "    int x = int(floor(mod((pos.x - 2.0) / 320.0, 1.0) * 24.0));\n"
-            + "    int y = int(floor((1.0 - mod((pos.y - 40.0) / 36.0, 1.0)) * 16.0));\n"
-            + "    y = clamp(y, 0, 15);\n" + cases + "    return vec4(0.0);\n}\n";
+            + "    int x = int(floor(mod((pos.x - 2.0) / 320.0, 1.0) * " + width + ".0));\n"
+            + "    int y = int(floor((1.0 - mod((pos.y - 40.0) / 36.0, 1.0)) * " + height + ".0));\n"
+            + "    y = clamp(y, 0, " + (height - 1) + ");\n"
+            + "    int offset = 0, frames = 1, ticks = 1;\n" + metadata
+            + "    int frame = int(mod(floor(GameTime * 24000.0 / float(ticks)), float(frames)));\n"
+            + "    int pixel = frame * " + (width * height) + " + y * " + width + " + x;\n"
+            + "    uint packed = spatialData[offset + pixel / 8];\n"
+            + "    int color = int((packed >> uint((pixel % 8) * 4)) & 15u);\n"
+            + cases + "    return vec4(0.0);\n}\n";
     }
 
     private String glslColor(int rgb) {

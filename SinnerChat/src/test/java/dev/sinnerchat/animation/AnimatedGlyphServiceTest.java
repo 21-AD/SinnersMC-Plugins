@@ -61,7 +61,7 @@ class AnimatedGlyphServiceTest {
     }
 
     @Test
-    void generatesTwoNamedSpatialColorsAndRejectsExcess() throws Exception {
+    void generatesTwoNamedSpatialColorsAndValidatesConfiguration() throws Exception {
         Path gifs = Files.createDirectories(tempDirectory.resolve("gifs"));
         writeTwoFrameGif(gifs.resolve("one.gif"));
         writeTwoFrameGif(gifs.resolve("two.gif"));
@@ -90,16 +90,58 @@ class AnimatedGlyphServiceTest {
         assertTrue(shader.contains("if (id == 1) return 2;"));
         assertFalse(shader.contains("${"));
 
-        config.set("chat-colors.third.gif", "one");
-        config.set("chat-colors.third.Usage", "gif");
-        assertThrows(IOException.class, service::generate);
-        assertTrue(Files.isRegularFile(service.archivePath()));
-        config.set("chat-colors.third", null);
         config.set("chat-colors.second.background.color", "not-a-color");
         assertThrows(IOException.class, service::generate);
+        assertTrue(Files.isRegularFile(service.archivePath()));
         config.set("chat-colors.second.background.color", "&a");
         config.set("chat-colors.second.Usage", "invalid");
         assertThrows(IOException.class, service::generate);
+    }
+
+    @Test
+    void generatesAndReloadsTenSpatialGifsWithinTheShaderBudget() throws Exception {
+        Path gifs = Files.createDirectories(tempDirectory.resolve("gifs"));
+        YamlConfiguration config = new YamlConfiguration();
+        for (int i = 0; i < 10; i++) {
+            writeGif(gifs.resolve("gif" + i + ".gif"), 16, i);
+            config.set("chat-colors.color" + i + ".gif", "gif" + i);
+            config.set("chat-colors.color" + i + ".Usage", "gif");
+        }
+        SinnerChatPlugin plugin = mock(SinnerChatPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(tempDirectory.toFile());
+        when(plugin.getConfig()).thenReturn(config);
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("AnimatedGlyphServiceTest"));
+        when(plugin.getResource("pack-assets/text.fsh")).thenAnswer(invocation ->
+            getClass().getClassLoader().getResourceAsStream("pack-assets/text.fsh"));
+
+        AnimatedGlyphService service = new AnimatedGlyphService(plugin);
+        service.generate();
+        for (int i = 0; i < 10; i++) {
+            assertEquals(TextColor.color((i << 16) | 0x02FE), service.spatialChatColor("color" + i));
+        }
+        String shader = Files.readString(tempDirectory.resolve("resource-pack/assets/minecraft/shaders/core/text.fsh"));
+        assertTrue(shader.contains("const uint spatialData[1440]"));
+        assertTrue(shader.contains("if (id == 9) return 6;"));
+        assertTrue(shader.contains("int pixel = frame * 192 + y * 16 + x;"));
+        assertTrue(shader.contains("if (id == 9) { offset = 1296; frames = 6;"));
+        assertFalse(shader.contains("${"));
+
+        AnimatedGlyphService reloaded = new AnimatedGlyphService(plugin);
+        reloaded.loadGlyphIndex();
+        assertEquals(service.spatialChatColor("color9"), reloaded.spatialChatColor("color9"));
+        config.set("chat-colors.extra.gif", "gif0");
+        config.set("chat-colors.extra.Usage", "gif");
+        assertThrows(IOException.class, service::generate);
+        assertTrue(Files.isRegularFile(service.archivePath()));
+    }
+
+    @Test
+    void spatialQualityStaysWithinPackedDataBudgetForEverySupportedCount() {
+        for (int count = 1; count <= 10; count++) {
+            SpatialGif.Format format = SpatialGif.formatFor(count);
+            assertTrue(count * format.width() * format.height() * format.maxFrames() / 8 <= 1536);
+            assertTrue(format.maxFrames() >= 2);
+        }
     }
 
     @Test
@@ -169,13 +211,18 @@ class AnimatedGlyphServiceTest {
     }
 
     private void writeTwoFrameGif(Path path) throws IOException {
+        writeGif(path, 2, 0);
+    }
+
+    private void writeGif(Path path, int frames, int seed) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
         ImageWriter writer = writers.next();
         try (ImageOutputStream output = ImageIO.createImageOutputStream(path.toFile())) {
             writer.setOutput(output);
             writer.prepareWriteSequence(null);
             ImageWriteParam parameters = writer.getDefaultWriteParam();
-            for (int color : new int[] {0xFFFF0000, 0xFF0000FF}) {
+            for (int index = 0; index < frames; index++) {
+                int color = index % 2 == 0 ? 0xFFFF0000 | (seed << 8) : 0xFF0000FF | (seed << 8);
                 BufferedImage frame = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
                 for (int y = 0; y < frame.getHeight(); y++) {
                     for (int x = 0; x < frame.getWidth(); x++) {
@@ -190,7 +237,7 @@ class AnimatedGlyphServiceTest {
                 control.setAttribute("disposalMethod", "none");
                 control.setAttribute("userInputFlag", "FALSE");
                 control.setAttribute("transparentColorFlag", "FALSE");
-                control.setAttribute("delayTime", "5");
+                control.setAttribute("delayTime", frames == 2 ? "5" : "10");
                 control.setAttribute("transparentColorIndex", "0");
                 metadata.setFromTree(format, root);
                 writer.writeToSequence(new IIOImage(frame, null, metadata), parameters);
