@@ -1,0 +1,18 @@
+# Use the same MySQL database settings as every Paper SinnerCred backend.
+# The database must already be initialized by SinnerCred on a Paper backend.
+database:
+  mysql:
+    host: localhost
+    port: 3306
+    database: sinnercred
+    username: sinnercred
+    password: ""
+    ssl-mode: REQUIRED
+
+currency:
+  decimals: 2
+
+# The separate command root keeps Paper token commands available on backends.
+command:
+  label: sinnercredproxy
+  alias: scp
