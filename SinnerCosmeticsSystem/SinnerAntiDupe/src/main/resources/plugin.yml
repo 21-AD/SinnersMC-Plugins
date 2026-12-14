@@ -1,0 +1,18 @@
+name: SinnerAntiDupe
+version: ${version}
+main: dev.sinnerdupeguard.DupeGuardPlugin
+api-version: '26.3'
+load: POSTWORLD
+libraries:
+  - org.xerial:sqlite-jdbc:3.49.1.0
+  - com.mysql:mysql-connector-j:9.2.0
+commands:
+  sinnerdupeguard:
+    description: Manage uniquely-tokenized items and dupe cases
+    aliases: [dupeguard, sinnerdupe]
+    usage: /sinnerdupeguard <tag|register|give|inspect|cases|resolve|vote|confirm|infractions>
+permissions:
+  sinnerdupeguard.admin:
+    default: op
+  sinnerdupeguard.use:
+    default: true

@@ -1,0 +1,18 @@
+database:
+  type: sqlite
+  sqlite-file: sinner-antidupe.db
+  mysql:
+    host: localhost
+    port: 3306
+    database: sinner_antidupe
+    username: sinner_antidupe
+    password: ""
+    ssl-mode: REQUIRED
+anti-dupe:
+  scan-interval-seconds: 30
+  vote:
+    enabled: true
+    threshold: 3
+  # Console commands run only after staff confirm an accused player for a revoked case.
+  # Placeholders: {player}, {uuid}, {count}
+  punishments: []
