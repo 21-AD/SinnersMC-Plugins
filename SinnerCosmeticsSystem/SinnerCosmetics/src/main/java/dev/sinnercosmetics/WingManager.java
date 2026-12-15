@@ -77,6 +77,10 @@ final class WingManager extends BukkitRunnable implements Listener {
         if (plugin.getConfig().getBoolean("wing-display.enabled", true)) {
             spawnDisplay(player, wings);
         }
+        equipFlight(player);
+    }
+
+    void equipFlight(Player player) {
         if (plugin.getConfig().getBoolean("flight.enabled", true)) {
             var data = player.getPersistentDataContainer();
             if (!data.has(flightMarker, PersistentDataType.BYTE)) {
@@ -86,7 +90,9 @@ final class WingManager extends BukkitRunnable implements Listener {
             }
             grantFlightPermission(player);
             player.setAllowFlight(true);
-            player.setFlying(true);
+            if (plugin.getConfig().getBoolean("flight.auto-start", true)) {
+                player.setFlying(true);
+            }
         } else {
             removeFlightPermission(player.getUniqueId());
         }

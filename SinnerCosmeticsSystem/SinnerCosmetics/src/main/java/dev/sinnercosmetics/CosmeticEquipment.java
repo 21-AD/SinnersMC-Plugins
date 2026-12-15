@@ -33,6 +33,21 @@ final class CosmeticEquipment {
         }
         ItemStack model = plugin.ecoItems().item(definition.ecoItemId());
         if (definition.slot() == CosmeticDefinition.Slot.WINGS) {
+            if (useWingsAsArmor()) {
+                ItemStack chestplate = player.getInventory().getChestplate();
+                if (chestplate == null || chestplate.getType().isAir()) {
+                    return false;
+                }
+                ItemStack changed = chestplate.clone();
+                if (!appearance.apply(changed, model)) {
+                    return false;
+                }
+                plugin.storage().equip(player.getUniqueId(), definition.slot(), definition.id());
+                wings.unequip(player);
+                wings.equipFlight(player);
+                player.getInventory().setChestplate(changed);
+                return true;
+            }
             plugin.storage().equip(player.getUniqueId(), definition.slot(), definition.id());
             wings.equip(player, model);
             return true;
@@ -46,6 +61,10 @@ final class CosmeticEquipment {
             return false;
         }
         plugin.storage().equip(player.getUniqueId(), definition.slot(), definition.id());
+        if (definition.slot() == CosmeticDefinition.Slot.CHEST && useWingsAsArmor()) {
+            applySaved(player);
+            return true;
+        }
         set(player, definition.slot(), changed);
         return true;
     }
@@ -54,6 +73,8 @@ final class CosmeticEquipment {
         if (slot == CosmeticDefinition.Slot.WINGS) {
             plugin.storage().clearEquipped(player.getUniqueId(), slot);
             wings.unequip(player);
+            restoreAll(player);
+            applySaved(player);
             return true;
         }
         plugin.storage().clearEquipped(player.getUniqueId(), slot);
@@ -84,9 +105,21 @@ final class CosmeticEquipment {
             String id = plugin.storage().equipped(player.getUniqueId(), CosmeticDefinition.Slot.WINGS);
             CosmeticDefinition definition = id == null ? null : plugin.catalog().get(id);
             if (definition != null) {
-                wings.equip(player, plugin.ecoItems().item(definition.ecoItemId()));
+                ItemStack model = plugin.ecoItems().item(definition.ecoItemId());
+                if (useWingsAsArmor()) {
+                    wings.equipFlight(player);
+                    ItemStack chestplate = player.getInventory().getChestplate();
+                    if (chestplate != null && !chestplate.getType().isAir()) {
+                        ItemStack changed = chestplate.clone();
+                        if (appearance.apply(changed, model)) {
+                            player.getInventory().setChestplate(changed);
+                        }
+                    }
+                } else {
+                    wings.equip(player, model);
+                }
             }
-        } catch (SQLException | RuntimeException exception) {
+        } catch (SQLException | IOException | RuntimeException exception) {
             plugin.getLogger().severe("Could not apply saved wings for " + player.getUniqueId()
                 + ": " + exception.getMessage());
         }
@@ -149,5 +182,9 @@ final class CosmeticEquipment {
             case OFF_HAND -> player.getInventory().setItemInOffHand(item);
             default -> throw new IllegalArgumentException("Slot cannot hold an item overlay: " + slot);
         }
+    }
+
+    private boolean useWingsAsArmor() {
+        return plugin.getConfig().getBoolean("wing-display.equip-as-armor", false);
     }
 }

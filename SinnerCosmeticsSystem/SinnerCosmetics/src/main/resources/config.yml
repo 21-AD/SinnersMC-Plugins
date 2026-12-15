@@ -21,11 +21,13 @@ gui:
   filler: BLACK_STAINED_GLASS_PANE
 flight:
   enabled: true
+  auto-start: true
   permission: essentials.fly
 wing-display:
   enabled: true
   mode: DISPLAYED
   follow-mode: TELEPORT
+  equip-as-armor: false
   height: 1.0
   behind: 0.3
   layered:
