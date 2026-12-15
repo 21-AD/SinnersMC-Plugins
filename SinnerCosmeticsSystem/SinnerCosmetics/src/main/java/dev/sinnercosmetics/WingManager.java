@@ -274,6 +274,7 @@ final class WingManager extends BukkitRunnable implements Listener {
             if (followMode == FollowMode.PASSENGER) {
                 if (display.getVehicle() == player) {
                     synchronizePassengerYaw(player, display);
+                    applyPassengerOffset(player, display);
                     continue;
                 }
                 if (attachPassenger(player, display)) {
