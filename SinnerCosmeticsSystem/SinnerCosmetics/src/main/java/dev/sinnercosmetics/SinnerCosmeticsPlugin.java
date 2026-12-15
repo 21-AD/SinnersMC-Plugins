@@ -98,7 +98,10 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (equipment != null) {
-            Bukkit.getOnlinePlayers().forEach(equipment::restoreAll);
+            Bukkit.getOnlinePlayers().forEach(player -> {
+                equipment.restoreAll(player);
+                equipment.restoreWearables(player);
+            });
         }
         if (wings != null) {
             wings.close();

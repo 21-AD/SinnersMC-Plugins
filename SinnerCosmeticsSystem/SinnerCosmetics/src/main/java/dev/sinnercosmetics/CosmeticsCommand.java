@@ -68,7 +68,7 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
         if (sender.hasPermission("sinnercosmetics.admin")) {
             sendHelpLine(sender, "/" + label + " ticket <player> <cosmetic-id>", "Give a player a cosmetic ticket.");
             sendHelpLine(sender, "/" + label + " import <file.zip|all>", "Import an ItemsAdder ZIP pack.");
-            sendHelpLine(sender, "/" + label + " add <id> <category> <subsection> <slot> <ecoitem-id> [tradeable]",
+            sendHelpLine(sender, "/" + label + " add <id> <category> <subsection> <slot> <ecoitem-id> [tradeable] [reskin|wearable]",
                 "Add a cosmetic to the catalog.");
             sendHelpLine(sender, "/" + label + " reload", "Reload cosmetics configuration and catalog.");
         }
@@ -233,8 +233,8 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
         if (!admin(sender)) {
             return;
         }
-        if (args.length < 6 || args.length > 7) {
-            sender.sendMessage(Component.text("Usage: /sinnercosmetics add <id> <armor|tools|wings|future_items> <subsection> <slot> <ecoitem-id> [tradeable]"));
+        if (args.length < 6 || args.length > 8) {
+            sender.sendMessage(Component.text("Usage: /sinnercosmetics add <id> <armor|tools|wings|future_items> <subsection> <slot> <ecoitem-id> [tradeable] [reskin|wearable]"));
             return;
         }
         try {
@@ -243,14 +243,18 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
             CosmeticDefinition.Slot slot = CosmeticDefinition.parseSlot(args[4]);
             String name = id.replace('_', ' ');
             boolean tradeable = false;
-            if (args.length == 7) {
+            if (args.length >= 7) {
                 if (!args[6].equalsIgnoreCase("true") && !args[6].equalsIgnoreCase("false")) {
                     sender.sendMessage(Component.text("The optional tradeable value must be true or false."));
                     return;
                 }
                 tradeable = Boolean.parseBoolean(args[6]);
             }
-            CosmeticDefinition definition = new CosmeticDefinition(id, name, category, args[3], slot, args[5], tradeable);
+            CosmeticDefinition.EquipmentMode equipmentMode = args.length == 8
+                ? CosmeticDefinition.parseEquipmentMode(args[7])
+                : CosmeticDefinition.EquipmentMode.RESKIN;
+            CosmeticDefinition definition = new CosmeticDefinition(id, name, category, args[3], slot, args[5],
+                tradeable, equipmentMode);
             CosmeticCatalog.validateForCommand(definition);
             plugin.catalog().add(definition);
             sender.sendMessage(Component.text("Added cosmetic " + id + " to cosmetics.yml."));
@@ -332,6 +336,9 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
             }
             if (args.length == 7) {
                 return matching(List.of("true", "false"), args[6]);
+            }
+            if (args.length == 8) {
+                return matching(List.of("RESKIN", "WEARABLE"), args[7]);
             }
         }
         return List.of();

@@ -50,9 +50,11 @@ final class CosmeticCatalog {
                 required(item.getString("category"), "cosmetics." + id + ".category"));
             CosmeticDefinition.Slot slot = CosmeticDefinition.parseSlot(
                 required(item.getString("slot"), "cosmetics." + id + ".slot"));
+            CosmeticDefinition.EquipmentMode equipmentMode = CosmeticDefinition.parseEquipmentMode(
+                item.getString("equipment-mode", "RESKIN"));
             validateSlot(id, category, slot);
             loaded.put(id, new CosmeticDefinition(id, name, category, subsection, slot, ecoItemId,
-                item.getBoolean("tradeable", false)));
+                item.getBoolean("tradeable", false), equipmentMode));
         }
         return loaded;
     }
@@ -77,6 +79,14 @@ final class CosmeticCatalog {
             throw new IllegalArgumentException("Invalid cosmetic ID, name, subsection, or EcoItems ID");
         }
         validateSlot(definition.id(), definition.category(), definition.slot());
+        if (definition.equipmentMode() == null) {
+            throw new IllegalArgumentException("Equipment mode is required");
+        }
+        if (definition.equipmentMode() == CosmeticDefinition.EquipmentMode.WEARABLE
+            && definition.category() != CosmeticDefinition.Category.ARMOR
+            && definition.category() != CosmeticDefinition.Category.WINGS) {
+            throw new IllegalArgumentException("WEARABLE equipment mode is only valid for armor and wings");
+        }
     }
 
     private static String required(String value, String path) {
@@ -131,6 +141,7 @@ final class CosmeticCatalog {
         yaml.set(path + "slot", definition.slot().name());
         yaml.set(path + "ecoitem", definition.ecoItemId());
         yaml.set(path + "tradeable", definition.tradeable());
+        yaml.set(path + "equipment-mode", definition.equipmentMode().name());
         yaml.save(file);
         definitions.put(definition.id(), definition);
     }

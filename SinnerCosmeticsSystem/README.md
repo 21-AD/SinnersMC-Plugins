@@ -63,7 +63,7 @@ Revocation only removes items in locations the backend can currently inspect. In
 After EcoItems has migrated the pack, add its exact EcoItems item ID to `plugins/SinnerCosmetics/cosmetics.yml` or use:
 
 ```text
-/sinnercosmetics add <id> <armor|tools|wings|future_items> <subsection> <slot> <ecoitem-id> [true|false]
+/sinnercosmetics add <id> <armor|tools|wings|future_items> <subsection> <slot> <ecoitem-id> [tradeable] [reskin|wearable]
 ```
 
 Valid slots:
@@ -83,6 +83,7 @@ cosmetics:
     subsection: Head
     slot: HEAD
     ecoitem: your-actual-ecoitems-id
+    equipment-mode: RESKIN
     tradeable: true
   aether-wings:
     name: Aether Wings
@@ -90,10 +91,11 @@ cosmetics:
     subsection: Wings
     slot: WINGS
     ecoitem: your-actual-wing-ecoitems-id
+    equipment-mode: WEARABLE
     tradeable: true
 ```
 
-Use the exact IDs shown by your EcoItems setup; imported IDs can differ from the source pack IDs. Categories are **Armor**, **Tools**, **Wings**, and **Future Items**. Armor and tools are grouped into subsections from the catalog. The GUI uses the corresponding EcoItems items as category and skin icons, and shows each skin as Locked, Unlocked, or Equipped.
+Use the exact IDs shown by your EcoItems setup; imported IDs can differ from the source pack IDs. Categories are **Armor**, **Tools**, **Wings**, and **Future Items**. `equipment-mode` is optional and defaults to `RESKIN`: `RESKIN` overlays the model on the item already in the slot; `WEARABLE` equips the EcoItems item itself in that slot and restores the displaced item when unequipped. Use `WEARABLE` for armor cosmetics and for wings when `wing-display.equip-as-armor` is enabled. A wearable EcoItems item must be configured to render in its selected armor slot. Armor and tools are grouped into subsections from the catalog. The GUI uses the corresponding EcoItems items as category and skin icons, and shows each skin as Locked, Unlocked, or Equipped.
 
 ### Import ItemsAdder resource-pack ZIPs
 
@@ -108,10 +110,10 @@ The source ZIPs and EcoItems JAR are not included in this repository. Custom res
 ### Tickets, trading, and equipment
 
 - `/sinnercosmetics ticket <online-player> <cosmetic-id>` issues a uniquely tokenized ticket. Configure this command as a crate reward; it avoids a dependency on an unknown crate plugin.
-- Set `wing-display.equip-as-armor: true` in `plugins/SinnerCosmetics/config.yml` to render an equipped wing cosmetic on the player's chest armor instead of as a separate display. The player must wear a chestplate; the cosmetic preserves its item data and overlays the wing model. This mode does not use passenger following. If both a chest cosmetic and wings are equipped, the wing model takes visual priority until the wings are unequipped.
+- Set `wing-display.equip-as-armor: true` in `plugins/SinnerCosmetics/config.yml` to render an equipped wing cosmetic on the player's chest armor instead of as a separate display. With `equipment-mode: RESKIN`, the player must wear a chestplate and the wing model overlays it; with `WEARABLE`, the EcoItems item occupies the chest slot and the displaced item is restored when unequipped. This mode does not use passenger following. If both a chest cosmetic and wings are equipped, the wing model takes visual priority until the wings are unequipped.
 - Set `flight.auto-start: false` to keep flight available while wings are equipped without immediately entering flight; players can toggle it with the jump key. This applies to both displayed and armor-style wings.
 - Right-click a ticket or run `/sinnercosmetics redeem` to unlock the skin. Redemption uses the anti-dupe token and removes one ticket only after the unlock has been saved.
-- `/sinnercosmetics menu` opens the category/subcategory GUI. Click an unlocked skin to equip it; a matching armor or tool item must be equipped.
+- `/sinnercosmetics menu` opens the category/subcategory GUI. Click an unlocked skin to equip it; a matching armor or tool item is needed for `RESKIN` cosmetics, while `WEARABLE` cosmetics occupy their armor slot.
 - `/sinnercosmetics trade <cosmetic-id>` returns a new ticket for an owned skin configured with `tradeable: true`. The ownership is removed, so that skin becomes Locked again until its ticket is redeemed. Inventory overflow drops the ticket safely.
 - `/sinnercosmetics equip <cosmetic-id>` and `/sinnercosmetics unequip <slot>` are also available.
 - Run `/sinnercosmetics` for a readable command guide. Press Tab to cycle through available commands, cosmetic IDs, slots, categories, players, and import ZIPs.

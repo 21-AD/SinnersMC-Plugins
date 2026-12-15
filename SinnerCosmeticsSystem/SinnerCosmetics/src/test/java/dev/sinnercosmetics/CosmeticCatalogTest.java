@@ -32,12 +32,15 @@ class CosmeticCatalogTest {
                 subsection: Wings
                 slot: WINGS
                 ecoitem: elitewings:aether
+                equipment-mode: WEARABLE
             """);
 
         CosmeticCatalog catalog = new CosmeticCatalog(file.toFile());
         assertEquals(1, catalog.inCategory(CosmeticDefinition.Category.ARMOR).size());
         assertEquals("Head", catalog.subsections(CosmeticDefinition.Category.ARMOR).get(0));
         assertEquals(CosmeticDefinition.Slot.WINGS, catalog.get("aether-wings").slot());
+        assertEquals(CosmeticDefinition.EquipmentMode.WEARABLE, catalog.get("aether-wings").equipmentMode());
+        assertEquals(CosmeticDefinition.EquipmentMode.RESKIN, catalog.get("infernal-helmet").equipmentMode());
         assertTrue(catalog.get("infernal-helmet").tradeable());
     }
 
@@ -45,7 +48,15 @@ class CosmeticCatalogTest {
     void rejectsArmorDefinitionsThatTargetNonArmorSlots() {
         CosmeticDefinition invalid = new CosmeticDefinition("wrong-slot", "Wrong Slot",
             CosmeticDefinition.Category.ARMOR, "Head", CosmeticDefinition.Slot.HAND,
-            "eco:item", false);
+            "eco:item", false, CosmeticDefinition.EquipmentMode.RESKIN);
+        assertThrows(IllegalArgumentException.class, () -> CosmeticCatalog.validateForCommand(invalid));
+    }
+
+    @Test
+    void rejectsWearableModeForTools() {
+        CosmeticDefinition invalid = new CosmeticDefinition("wearable-tool", "Wearable Tool",
+            CosmeticDefinition.Category.TOOLS, "Tools", CosmeticDefinition.Slot.HAND,
+            "eco:item", false, CosmeticDefinition.EquipmentMode.WEARABLE);
         assertThrows(IllegalArgumentException.class, () -> CosmeticCatalog.validateForCommand(invalid));
     }
 }
