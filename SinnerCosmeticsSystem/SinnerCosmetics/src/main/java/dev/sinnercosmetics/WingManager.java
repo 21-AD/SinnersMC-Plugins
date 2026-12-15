@@ -1,6 +1,7 @@
 package dev.sinnercosmetics;
 
 import org.bukkit.Bukkit;
+import org.bukkit.event.HandlerList;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Display;
@@ -287,6 +288,7 @@ final class WingManager extends BukkitRunnable implements Listener {
 
     void close() {
         cancel();
+        HandlerList.unregisterAll(this);
         for (Player player : Bukkit.getOnlinePlayers()) {
             unequip(player);
         }

@@ -9,7 +9,7 @@ commands:
   sinnercosmetics:
     description: Open and manage redeemable cosmetics
     aliases: [cosmetics, sinnercos]
-    usage: /sinnercosmetics <menu|redeem|ticket|trade|equip|import|add>
+    usage: /sinnercosmetics <menu|redeem|ticket|trade|equip|import|add|reload>
 permissions:
   sinnercosmetics.use:
     default: true

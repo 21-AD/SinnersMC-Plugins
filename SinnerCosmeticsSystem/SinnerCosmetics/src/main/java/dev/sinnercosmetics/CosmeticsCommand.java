@@ -42,6 +42,7 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
                 case "unequip" -> unequip(sender, args);
                 case "import" -> importPack(sender, args);
                 case "add" -> add(sender, args);
+                case "reload" -> reload(sender, args);
                 default -> {
                     sender.sendMessage(Component.text("Unknown cosmetics action.", NamedTextColor.RED));
                     sendHelp(sender, label);
@@ -50,6 +51,9 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
         } catch (SQLException | IOException | RuntimeException exception) {
             plugin.getLogger().severe("Cosmetics command failed: " + exception.getMessage());
             sender.sendMessage(Component.text("That cosmetics operation failed. Check the server log."));
+        } catch (org.bukkit.configuration.InvalidConfigurationException exception) {
+            plugin.getLogger().severe("Could not reload cosmetics configuration: " + exception.getMessage());
+            sender.sendMessage(Component.text("Cosmetics configuration could not be reloaded. Check the server log."));
         }
         return true;
     }
@@ -66,6 +70,7 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "/" + label + " import <file.zip|all>", "Import an ItemsAdder ZIP pack.");
             sendHelpLine(sender, "/" + label + " add <id> <category> <subsection> <slot> <ecoitem-id> [tradeable]",
                 "Add a cosmetic to the catalog.");
+            sendHelpLine(sender, "/" + label + " reload", "Reload cosmetics configuration and catalog.");
         }
         sender.sendMessage(Component.text("Tip: Press Tab to view and cycle through available options.", NamedTextColor.GRAY));
     }
@@ -254,6 +259,19 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private void reload(CommandSender sender, String[] args)
+        throws IOException, org.bukkit.configuration.InvalidConfigurationException, SQLException {
+        if (!admin(sender)) {
+            return;
+        }
+        if (args.length != 1) {
+            sender.sendMessage(Component.text("Usage: /sinnercosmetics reload"));
+            return;
+        }
+        plugin.reloadSettings();
+        sender.sendMessage(Component.text("Cosmetics configuration and catalog reloaded."));
+    }
+
     private boolean admin(CommandSender sender) {
         if (sender.hasPermission("sinnercosmetics.admin")) {
             return true;
@@ -272,7 +290,7 @@ final class CosmeticsCommand implements CommandExecutor, TabCompleter {
         if (args.length == 1) {
             List<String> actions = new java.util.ArrayList<>(List.of("menu", "redeem", "trade", "equip", "unequip"));
             if (sender.hasPermission("sinnercosmetics.admin")) {
-                actions.addAll(List.of("ticket", "import", "add"));
+                actions.addAll(List.of("ticket", "import", "add", "reload"));
             }
             return matching(actions, args[0]);
         }

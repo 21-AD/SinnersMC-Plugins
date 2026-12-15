@@ -112,6 +112,43 @@ public final class SinnerCosmeticsPlugin extends JavaPlugin {
         }
     }
 
+    void reloadSettings() throws IOException, InvalidConfigurationException, SQLException {
+        String previousConfig = getConfig().saveToString();
+        reloadConfig();
+
+        CosmeticCatalog nextCatalog;
+        CosmeticsStorage nextStorage;
+        try {
+            nextCatalog = new CosmeticCatalog(getDataFolder().toPath().resolve("cosmetics.yml").toFile());
+            nextStorage = new CosmeticsStorage(getDataFolder(), getConfig());
+        } catch (IOException | InvalidConfigurationException | SQLException | RuntimeException exception) {
+            try {
+                getConfig().loadFromString(previousConfig);
+            } catch (InvalidConfigurationException restoreFailure) {
+                exception.addSuppressed(restoreFailure);
+            }
+            throw exception;
+        }
+
+        CosmeticsStorage previousStorage = storage;
+        storage = nextStorage;
+        catalog = nextCatalog;
+        if (previousStorage != null) {
+            try {
+                previousStorage.close();
+            } catch (SQLException exception) {
+                getLogger().severe("Could not close the previous cosmetics storage cleanly: " + exception.getMessage());
+            }
+        }
+
+        if (wings != null) {
+            wings.close();
+        }
+        wings = new WingManager(this);
+        equipment = new CosmeticEquipment(this, appearance, wings);
+        Bukkit.getOnlinePlayers().forEach(equipment::applySaved);
+    }
+
     ItemStack createTicket(CosmeticDefinition definition, Player owner) throws SQLException {
         Material material = Material.matchMaterial(getConfig().getString("ticket.material", "PAPER"));
         if (material == null || material.isAir()) {
