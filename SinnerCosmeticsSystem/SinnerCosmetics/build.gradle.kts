@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.sinnercosmetics"
-version = "0.6.0"
+version = "0.7.0"
 val updateBranch = providers.gradleProperty("updateBranch").orElse("SinnerCosmetics")
 
 java {
