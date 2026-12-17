@@ -1,0 +1,15 @@
+name: SinnerNPC
+version: '${version}'
+main: dev.sinnernpc.SinnerNPCPlugin
+api-version: '26.3'
+description: Standalone NPC management for Paper.
+softdepend: [Vault, DecentHolograms]
+commands:
+  sinnernpc:
+    description: Create and manage SinnerNPC mob NPCs.
+    aliases: [snpc]
+    permission: sinnernpc.admin
+permissions:
+  sinnernpc.admin:
+    description: Manage SinnerNPC NPCs.
+    default: op
