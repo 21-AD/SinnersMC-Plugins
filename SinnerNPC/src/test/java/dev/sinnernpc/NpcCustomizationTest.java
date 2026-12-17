@@ -1,6 +1,7 @@
 package dev.sinnernpc;
 
 import java.awt.image.BufferedImage;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,12 +19,14 @@ import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -99,6 +102,28 @@ class NpcCustomizationTest {
         verify(builder).uuid(skinUuid);
         verify(mannequin).setProfile(profile);
         assertEquals(id, npc.id());
+    }
+
+    @Test
+    void appliesImportedSignedTextureToPlayerModel() {
+        NpcDefinition npc = new NpcDefinition(UUID.randomUUID(), EntityType.PLAYER, "Guide",
+                new Location(mock(World.class), 0, 0, 0), "", "", "")
+                .withSignedSkin("dGV4dHVyZQ==", "c2ln");
+        Mannequin mannequin = mock(Mannequin.class);
+        ResolvableProfile.Builder builder = mock(ResolvableProfile.Builder.class);
+        ResolvableProfile profile = mock(ResolvableProfile.class);
+        when(builder.addProperty(any(ProfileProperty.class))).thenReturn(builder);
+        when(builder.build()).thenReturn(profile);
+        try (MockedStatic<ResolvableProfile> profiles = mockStatic(ResolvableProfile.class)) {
+            profiles.when(ResolvableProfile::resolvableProfile).thenReturn(builder);
+            SinnerNPCPlugin.applySkin(mannequin, npc);
+        }
+        ArgumentCaptor<ProfileProperty> property = ArgumentCaptor.forClass(ProfileProperty.class);
+        verify(builder).addProperty(property.capture());
+        assertEquals("textures", property.getValue().getName());
+        assertEquals("dGV4dHVyZQ==", property.getValue().getValue());
+        assertEquals("c2ln", property.getValue().getSignature());
+        verify(mannequin).setProfile(profile);
     }
 
     @Test

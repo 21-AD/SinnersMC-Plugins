@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.UUID;
 import javax.imageio.ImageIO;
@@ -21,9 +22,22 @@ final class SkinSources {
         if (!source.matches("(?i)[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) {
             return null;
         }
+
         String compact = source.replace("-", "");
         return UUID.fromString(compact.substring(0, 8) + "-" + compact.substring(8, 12) + "-"
                 + compact.substring(12, 16) + "-" + compact.substring(16, 20) + "-" + compact.substring(20));
+    }
+
+    static boolean validSignedSkin(String value, String signature) {
+        if (value.isBlank() || signature.isBlank()) {
+            return false;
+        }
+        try {
+            return Base64.getDecoder().decode(value).length > 0
+                    && Base64.getDecoder().decode(signature).length > 0;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     static String profileId(String source) {

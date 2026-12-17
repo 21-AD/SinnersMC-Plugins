@@ -73,6 +73,7 @@ final class BetterGuiHook implements Hook {
     static String menu() {
         String[][] buttons = {
             {"select", "Select NPC in sight", "spyglass", "sel"},
+            {"edit", "Edit selected NPC", "comparator", "edit"},
             {"list", "NPC list and teleport", "book", "listmenu"},
             {"walk", "Walk to me", "leather_boots", "walk"},
             {"near", "Look nearby", "ender_eye", "looknear"},

@@ -10,6 +10,9 @@ commands:
     aliases: [snpc]
     permission: sinnernpc.admin
 permissions:
+  sinnernpc.ride:
+    description: Ride NPCs configured as rideable.
+    default: true
   sinnernpc.admin:
     description: Manage SinnerNPC NPCs.
     default: op
