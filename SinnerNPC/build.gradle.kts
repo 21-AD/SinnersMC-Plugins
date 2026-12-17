@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.sinnernpc"
-version = "0.1.0"
+version = "0.2.0"
 val updateBranch = providers.gradleProperty("updateBranch").orElse("main")
 
 java {
