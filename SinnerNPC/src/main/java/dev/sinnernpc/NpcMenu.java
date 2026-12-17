@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -21,9 +20,11 @@ import org.jetbrains.annotations.NotNull;
 public final class NpcMenu implements Listener {
     private static final int PAGE_SIZE = 45;
     private final Map<UUID, NpcDefinition> npcs;
+    private final NpcMessages messages;
 
-    public NpcMenu(Map<UUID, NpcDefinition> npcs) {
+    NpcMenu(Map<UUID, NpcDefinition> npcs, NpcMessages messages) {
         this.npcs = npcs;
+        this.messages = messages;
     }
 
     public void open(Player player, int page) {
@@ -33,23 +34,25 @@ public final class NpcMenu implements Listener {
         int start = selectedPage * PAGE_SIZE;
         List<UUID> ids = entries.stream().skip(start).limit(PAGE_SIZE).map(NpcDefinition::id).toList();
         MenuHolder holder = new MenuHolder(selectedPage, ids);
-        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("SinnerNPC - " + (selectedPage + 1)));
+        Inventory inventory = Bukkit.createInventory(holder, 54,
+                messages.component("menu-title", "page", Integer.toString(selectedPage + 1)));
         holder.inventory = inventory;
         for (int i = 0; i < ids.size(); i++) {
             NpcDefinition npc = npcs.get(ids.get(i));
             ItemStack item = new ItemStack(Material.NAME_TAG);
             ItemMeta meta = item.getItemMeta();
-            meta.displayName(Component.text(npc.name()));
-            meta.lore(List.of(Component.text(npc.type().name()), Component.text(npc.id().toString()),
-                    Component.text("Click to teleport to this NPC.")));
+            meta.displayName(messages.component("menu-item-name", "name", npc.name()));
+            meta.lore(List.of(messages.component("menu-item-type", "type", npc.type().name()),
+                    messages.component("menu-item-id", "id", npc.id().toString()),
+                    messages.component("menu-item-lore")));
             item.setItemMeta(meta);
             inventory.setItem(i, item);
         }
         if (selectedPage > 0) {
-            inventory.setItem(45, button(Material.ARROW, "Previous page"));
+            inventory.setItem(45, button(Material.ARROW, "menu-previous"));
         }
         if (selectedPage < lastPage) {
-            inventory.setItem(53, button(Material.ARROW, "Next page"));
+            inventory.setItem(53, button(Material.ARROW, "menu-next"));
         }
         player.openInventory(inventory);
     }
@@ -57,7 +60,7 @@ public final class NpcMenu implements Listener {
     private ItemStack button(Material material, String name) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(name));
+        meta.displayName(messages.component(name));
         item.setItemMeta(meta);
         return item;
     }
@@ -80,10 +83,10 @@ public final class NpcMenu implements Listener {
         } else if (slot >= 0 && slot < holder.ids.size()) {
             NpcDefinition npc = npcs.get(holder.ids.get(slot));
             if (npc == null) {
-                player.sendMessage("[SinnerNPC] This NPC no longer exists.");
+                messages.send(player, "menu-missing");
                 open(player, holder.page);
             } else if (!player.teleport(npc.location())) {
-                player.sendMessage("[SinnerNPC] Teleport failed.");
+                messages.send(player, "menu-teleport-failed");
             } else {
                 player.closeInventory();
             }

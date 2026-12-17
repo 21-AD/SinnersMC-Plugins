@@ -53,7 +53,7 @@ class DecentHologramsHookTest {
         when(entity.getHeight()).thenReturn(2.0);
         when(entity.isValid()).thenReturn(true);
         UUID id = UUID.randomUUID();
-        NpcDefinition npc = new NpcDefinition(id, EntityType.VILLAGER, "Guide", first, "", "&aWelcome");
+        NpcDefinition npc = new NpcDefinition(id, EntityType.VILLAGER, "Guide", first, "", "&aWelcome", "");
         DecentHologramsHook hook = new DecentHologramsHook(plugin);
         try (MockedStatic<DecentHologramsAPI> provider = mockStatic(DecentHologramsAPI.class);
                 MockedStatic<DHAPI> api = mockStatic(DHAPI.class)) {
@@ -87,7 +87,7 @@ class DecentHologramsHookTest {
         Location location = new Location(world, 0, 70, 0);
         when(entity.getLocation()).thenReturn(location.clone());
         UUID id = UUID.randomUUID();
-        NpcDefinition npc = new NpcDefinition(id, EntityType.VILLAGER, "Guide", location, "", "Hello");
+        NpcDefinition npc = new NpcDefinition(id, EntityType.VILLAGER, "Guide", location, "", "Hello", "");
         DecentHologramsHook hook = new DecentHologramsHook(plugin);
         try (MockedStatic<DHAPI> api = mockStatic(DHAPI.class)) {
             api.when(() -> DHAPI.createHologram(eq("sinnernpc_" + id), any(Location.class), eq(false), eq(List.of("Hello"))))

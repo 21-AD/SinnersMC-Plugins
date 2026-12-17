@@ -35,8 +35,10 @@ class NpcMenuTest {
         UUID id = UUID.randomUUID();
         Location destination = new Location(mock(World.class), 1, 70, 2);
         Map<UUID, NpcDefinition> npcs = new LinkedHashMap<>();
-        npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide", destination, "", ""));
-        NpcMenu menu = new NpcMenu(npcs);
+        npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide", destination, "", "", ""));
+        NpcMessages messages = mock(NpcMessages.class, invocation -> invocation.getMethod().getName().equals("component")
+                ? Component.text("test") : org.mockito.Mockito.RETURNS_DEFAULTS.answer(invocation));
+        NpcMenu menu = new NpcMenu(npcs, messages);
         Player player = mock(Player.class);
         when(player.hasPermission("sinnernpc.admin")).thenReturn(true);
         when(player.teleport(destination)).thenReturn(true);
@@ -75,8 +77,10 @@ class NpcMenuTest {
         Map<UUID, NpcDefinition> npcs = new LinkedHashMap<>();
         UUID id = UUID.randomUUID();
         npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide",
-                new Location(mock(World.class), 1, 70, 2), "", ""));
-        NpcMenu menu = new NpcMenu(npcs);
+                new Location(mock(World.class), 1, 70, 2), "", "", ""));
+        NpcMessages messages = mock(NpcMessages.class, invocation -> invocation.getMethod().getName().equals("component")
+                ? Component.text("test") : org.mockito.Mockito.RETURNS_DEFAULTS.answer(invocation));
+        NpcMenu menu = new NpcMenu(npcs, messages);
         Player player = mock(Player.class);
         when(player.hasPermission("sinnernpc.admin")).thenReturn(true);
         Inventory inventory = mock(Inventory.class);
@@ -101,7 +105,7 @@ class NpcMenuTest {
             when(click.getClickedInventory()).thenReturn(inventory);
             when(click.getRawSlot()).thenReturn(0);
             menu.onClick(click);
-            verify(player).sendMessage("[SinnerNPC] This NPC no longer exists.");
+            verify(messages).send(player, "menu-missing");
             verify(player, org.mockito.Mockito.never()).teleport(any(Location.class));
         }
     }
