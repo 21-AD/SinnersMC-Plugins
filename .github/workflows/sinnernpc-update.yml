@@ -1,0 +1,124 @@
+name: SinnerNPC update jar
+
+on:
+  push:
+    branches:
+      - main
+      - SinnerCosmetics
+    paths:
+      - '.github/workflows/sinnernpc-update.yml'
+      - '.github/scripts/bump-minor-version.sh'
+      - '.github/scripts/push-update-commit.sh'
+      - 'SinnerUpdate/src/main/**'
+      - 'SinnerNPC/build.gradle.kts'
+      - 'SinnerNPC/settings.gradle.kts'
+      - 'SinnerNPC/src/main/**'
+      - 'SinnerNPC/src/test/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sinnernpc-update-jar
+  cancel-in-progress: false
+
+jobs:
+  build-and-update-jar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.1'
+
+      - name: Increment minor version
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/bump-minor-version.sh SinnerNPC/build.gradle.kts
+
+      - name: Build and test plugin
+        run: gradle -p SinnerNPC -PupdateBranch="$GITHUB_REF_NAME" build --no-daemon
+
+      - name: Prepare stable update jar
+        id: artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(find SinnerNPC/build/libs -maxdepth 1 -type f -name 'SinnerNPC-*.jar' -print -quit)"
+          test -n "$artifact"
+          version="${artifact##*/SinnerNPC-}"
+          version="${version%.jar}"
+          mkdir -p SinnerNPC/Update
+          cp "$artifact" SinnerNPC/Update/SinnerNPC.jar
+          printf '%s\n' "$version" > SinnerNPC/Update/version.txt
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Commit updated jar
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add SinnerNPC/build.gradle.kts SinnerNPC/Update/SinnerNPC.jar SinnerNPC/Update/version.txt
+          if git diff --cached --quiet; then
+            echo 'The update jar is already current.'
+            exit 0
+          fi
+          git commit \
+            -m "[SinnerNPC-UPDATE] v${{ steps.artifact.outputs.version }}" \
+            -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          bash .github/scripts/push-update-commit.sh "$GITHUB_REF_NAME"
+
+      - name: Announce update on Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ steps.artifact.outputs.version }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "::warning::DISCORD_WEBHOOK_URL is not configured; Discord announcement skipped."
+            exit 0
+          fi
+          download_url="https://github.com/${REPOSITORY}/blob/${BRANCH_NAME}/SinnerNPC/Update/SinnerNPC.jar"
+          payload="$(jq -n \
+            --arg version "$VERSION" \
+            --arg download "$download_url" \
+            '{
+              embeds: [{
+                title: ("SinnerNPC " + $version + " has been updated!"),
+                description: "The latest SinnerNPC update is ready.",
+                url: $download,
+                color: 16753920,
+                fields: [
+                  {
+                    name: "Download",
+                    value: "[SinnerNPC.jar](\($download))",
+                    inline: true
+                  },
+                  {
+                    name: "After updating",
+                    value: "Back up your SinnerNPC data and restart the server.",
+                    inline: true
+                  }
+                ],
+                footer: {text: "SinnersMC Plugins"}
+              }]
+            }')"
+          curl --fail-with-body --silent --show-error \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            "$DISCORD_WEBHOOK_URL"

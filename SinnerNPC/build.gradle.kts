@@ -4,9 +4,16 @@ plugins {
 
 group = "dev.sinnernpc"
 version = "0.1.0"
+val updateBranch = providers.gradleProperty("updateBranch").orElse("main")
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+}
+
+sourceSets {
+    main {
+        java.srcDir(rootProject.file("../SinnerUpdate/src/main/java"))
+    }
 }
 
 repositories {
@@ -32,6 +39,9 @@ tasks.processResources {
     filteringCharset = "UTF-8"
     filesMatching("plugin.yml") {
         expand("version" to project.version)
+    }
+    filesMatching("update.properties") {
+        expand("updateBranch" to updateBranch.get())
     }
 }
 

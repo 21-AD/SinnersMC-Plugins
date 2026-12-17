@@ -5,6 +5,7 @@ import dev.sinnernpc.hook.Hook;
 import dev.sinnernpc.hook.HookManager;
 import dev.sinnernpc.hook.NpcHolograms;
 import dev.sinnernpc.hook.VaultHook;
+import dev.sinnermc.update.SinnerUpdateChecker;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -72,6 +73,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
         for (NpcDefinition npc : npcs.values()) {
             spawnIfLoaded(npc);
         }
+        SinnerUpdateChecker.check(this);
     }
 
     @Override

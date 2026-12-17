@@ -16,10 +16,15 @@ From the repository root, build and test using the existing Gradle wrapper:
 .\SinnerCosmeticsSystem\gradlew.bat -p SinnerNPC test jar
 ```
 
-Place the included [SinnerNPC-0.1.0.jar](SinnerNPC-0.1.0.jar), or the JAR
-produced in `SinnerNPC\build\libs`, in the server's `plugins` directory.
+Place the [latest update JAR](Update/SinnerNPC.jar), or the JAR produced in
+`SinnerNPC\build\libs`, in the server's `plugins` directory.
 Back up `plugins\SinnerNPC\npcs.yml` before making changes.
 Existing NPC worlds must be loaded when SinnerNPC starts.
+
+On startup, SinnerNPC checks its GitHub version manifest and logs when an update
+is available; it does not install updates automatically. Each successful GitHub
+update build advances the minor version and announces the update on Discord if
+the repository's `DISCORD_WEBHOOK_URL` Actions secret is configured.
 
 ## Commands
 
