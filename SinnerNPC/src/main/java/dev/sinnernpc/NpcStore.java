@@ -43,6 +43,13 @@ public final class NpcStore {
                 String name = section.getString(key + ".name");
                 Location location = section.getLocation(key + ".location");
                 String command = section.getString(key + ".click-command", "");
+                if (section.contains(key + ".target-server") && !section.isString(key + ".target-server")) {
+                    throw new IllegalArgumentException("invalid target server");
+                }
+                String targetServer = section.getString(key + ".target-server", "");
+                if (!targetServer.isEmpty() && !targetServer.matches("[A-Za-z0-9_.-]{1,128}")) {
+                    throw new IllegalArgumentException("invalid target server");
+                }
                 String hologramText = section.getString(key + ".hologram-text", "");
                 String skinName = section.getString(key + ".skin-name", "");
                 String skinUuidValue = section.getString(key + ".skin-uuid", "");
@@ -67,6 +74,10 @@ public final class NpcStore {
                         section.getString(key + ".look-mode", "OFF"));
                 String skinTexture = section.getString(key + ".skin-texture", "");
                 boolean slimSkin = section.getBoolean(key + ".slim-skin", false);
+                if (section.contains(key + ".viewer-skin") && !section.isBoolean(key + ".viewer-skin")) {
+                    throw new IllegalArgumentException("invalid viewer skin mode");
+                }
+                boolean viewerSkin = section.getBoolean(key + ".viewer-skin", false);
                 Map<EquipmentSlot, ItemStack> equipment = new LinkedHashMap<>();
                 ConfigurationSection equipmentSection = section.getConfigurationSection(key + ".equipment");
                 if (equipmentSection != null) {
@@ -180,6 +191,7 @@ public final class NpcStore {
                         || (signedSkin != null && (type != EntityType.PLAYER
                             || !skinName.isEmpty() || !skinTexture.isEmpty() || skinUuid != null
                             || !SkinSources.validSignedSkin(skinValue, skinSignature)))
+                        || (viewerSkin && type != EntityType.PLAYER)
                         || (age != null && !NpcDefinition.supportsAge(type))
                         || (!waypoints.isEmpty() && !NpcDefinition.supportsNavigation(type))
                         || (wander != null && (!NpcDefinition.supportsNavigation(type) || !wander.contains(location)))) {
@@ -187,7 +199,8 @@ public final class NpcStore {
                 }
                 definitions.put(id, new NpcDefinition(id, type, name, location, command, hologramText,
                         skinName, displayName, nameVisible, lookMode, equipment, skinTexture, slimSkin,
-                        skinUuid, signedSkin, age, waypoints, reverseRoute, spawned, flags, wander, properties));
+                        skinUuid, signedSkin, age, waypoints, reverseRoute, spawned, flags, wander, properties,
+                        targetServer, viewerSkin));
             } catch (IllegalArgumentException | NullPointerException exception) {
                 throw new InvalidConfigurationException("Invalid NPC " + key + ": " + exception.getMessage(), exception);
             }
@@ -213,6 +226,9 @@ public final class NpcStore {
             npc.properties().forEach((property, value) -> yaml.set(path + ".properties." + property.name(), value));
             yaml.set(path + ".location", npc.location());
             yaml.set(path + ".click-command", npc.clickCommand());
+            if (!npc.targetServer().isEmpty()) {
+                yaml.set(path + ".target-server", npc.targetServer());
+            }
             yaml.set(path + ".hologram-text", npc.hologramText());
             yaml.set(path + ".skin-name", npc.skinName());
             if (npc.skinUuid() != null) {
@@ -245,6 +261,9 @@ public final class NpcStore {
             yaml.set(path + ".look-mode", npc.lookMode().name());
             yaml.set(path + ".skin-texture", npc.skinTexture());
             yaml.set(path + ".slim-skin", npc.slimSkin());
+            if (npc.viewerSkin()) {
+                yaml.set(path + ".viewer-skin", true);
+            }
             npc.equipment().forEach((slot, item) -> yaml.set(path + ".equipment." + slot.name(), item));
         }
         File parent = file.getParentFile();

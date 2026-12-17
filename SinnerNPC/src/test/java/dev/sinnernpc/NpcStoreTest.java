@@ -36,7 +36,8 @@ class NpcStoreTest {
         when(world.getUID()).thenReturn(worldId);
         UUID id = UUID.randomUUID();
         NpcDefinition npc = new NpcDefinition(id, EntityType.VILLAGER, "Guide",
-                new Location(world, 2, 70, 5, 90, 0), "spawn %player%", "&aWelcome", "");
+                new Location(world, 2, 70, 5, 90, 0), "spawn %player%", "&aWelcome", "")
+                .withTargetServer("lobby-2");
         NpcStore store = new NpcStore(directory.resolve("npcs.yml").toFile());
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
@@ -48,8 +49,21 @@ class NpcStoreTest {
             assertEquals(npc.name(), loaded.name());
             assertEquals(npc.location(), loaded.location());
             assertEquals(npc.clickCommand(), loaded.clickCommand());
+            assertEquals("lobby-2", loaded.targetServer());
+            assertEquals("lobby-2", loaded.withType(EntityType.SHEEP).withLook(NpcDefinition.LookMode.NEAR)
+                    .copy(UUID.randomUUID(), "Copy").targetServer());
+            YamlConfiguration invalidServer = YamlConfiguration.loadConfiguration(directory.resolve("npcs.yml").toFile());
+            invalidServer.set("npcs." + id + ".target-server", "bad/name");
+            invalidServer.save(directory.resolve("npcs.yml").toFile());
+            assertThrows(InvalidConfigurationException.class, store::load);
             assertEquals(npc.hologramText(), loaded.hologramText());
             assertEquals("", loaded.skinName());
+            NpcDefinition viewer = npc.withType(EntityType.PLAYER).withViewerSkin(true);
+            store.save(Map.of(id, viewer));
+            assertEquals(viewer, store.load().get(id));
+            assertEquals(true, viewer.withName("Other").copy(UUID.randomUUID(), "Copy").viewerSkin());
+            store.save(Map.of(id, npc.withViewerSkin(true)));
+            assertThrows(InvalidConfigurationException.class, store::load);
             NpcDefinition baby = npc.withAge(new NpcDefinition.AgeSettings(-24000, true));
             store.save(Map.of(id, baby));
             assertEquals(baby, store.load().get(id));

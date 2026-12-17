@@ -57,6 +57,14 @@ not saved across restarts.
   `/skin/...` pages and arbitrary image URLs are not supported.
 - `/snpc skinfile <filename.png> [classic|slim]` uses a local 64x64 skin PNG;
   resource-pack setup is required, as described below.
+- `/snpc viewerskin on` makes each viewer see their own account skin on a
+  player-model NPC; `/snpc viewerskin off` restores its saved skin. The mode
+  is specific to Paper 26.3 and uses version-dependent server metadata.
+  If the server internals are incompatible, the mode cannot be enabled and
+  existing NPCs using it are not spawned until it is turned off. The viewer's
+  logged-in profile must contain their skin; profile changes are checked once
+  per second. New viewers can briefly see the saved skin while tracking starts.
+  `/snpc skin` and `/snpc skinfile` also turn viewer mode off.
 - `/snpc skinrefresh` asynchronously re-resolves the configured username or
   UUID on a loaded player-model NPC, without changing its saved source.
   Resolution and clients may cache textures. For a PNG skin it recopies the
@@ -65,7 +73,10 @@ not saved across restarts.
   refreshed unless an account is assigned with `/snpc skin`.
 - `/snpc display <text>` changes the visible name without changing the
   selection name. `/snpc display reset` restores the selection name.
-  `/snpc namevisible on` and `/snpc namevisible off` show or hide it.
+  `/snpc namevisible on` and `/snpc namevisible off` show or remove the
+  custom name from the entity, including when targeted. The configured display
+  text is retained for when visibility is turned back on. Separate holograms
+  are not affected; Minecraft or other plugins may still display an entity type.
 - `/snpc looknear [on|off]` looks at the nearest player within 5 blocks;
   `/snpc lookfar [on|off]` uses 32 blocks, and `/snpc lookoff` turns tracking
   off. Only players in the NPC's world are considered. If none are in range,
@@ -166,6 +177,14 @@ not saved across restarts.
   automatically on spawn; explicit `/snpc guide go` and `/snpc route start`
   remain available. Disabling the flag takes effect on the next spawn.
 - `/snpc remove` removes the NPC.
+- `/snpc center` saves the center of the NPC's current block as its spawn,
+  preserving height and facing. If unloaded, its saved position is used.
+  Passengers must dismount first; wander boundaries still apply.
+- `/snpc server <server|clear>` configures or clears a BungeeCord-compatible
+  proxy destination. The server name must exist on the proxy. Enable BungeeCord
+  messaging compatibility on Velocity. Riding takes precedence unless the
+  player sneaks; a configured server takes precedence over the click command.
+  The proxy provides no delivery or connection confirmation to this plugin.
 - `/snpc despawn` removes the visible NPC without deleting its data.
   `/snpc spawn` enables it again; it appears when its spawn chunk is loaded.
 - `/snpc copy <new-name>` duplicates the selected NPC and supported settings
@@ -181,6 +200,7 @@ not saved across restarts.
 - `/snpc action <command|clear>` sets or removes the click command. It runs as
   the clicking player, with `%player%` replaced by their name, and remains
   subject to that player's permissions.
+
 - `/snpc menu` opens the optional BetterGUI admin menu; without BetterGUI it
   opens the built-in paginated NPC list. `/snpc listmenu` always opens that
   list, where clicking an NPC teleports you to its saved spawn location.
@@ -189,6 +209,15 @@ not saved across restarts.
   For flags, left-click turns the setting on and right-click turns it off.
   Equipment buttons copy the held item on left-click (an empty hand clears it)
   or clear the slot on right-click.
+
+### Plugin interaction API
+
+Other Bukkit plugins can listen for `dev.sinnernpc.api.NpcInteractEvent`, fired
+once for a main-hand NPC interaction before riding, proxy transfer, or the click
+command. It exposes the NPC UUID, selection name, player, and hand; cancelling
+it suppresses the built-in action. This is an in-process API, not an external
+bot connection or ticket system. A separate trusted integration is needed to
+forward events to a bot.
 
 ## Local PNG skins
 

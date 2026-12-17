@@ -4,7 +4,13 @@ import dev.sinnernpc.hook.HookManager;
 import com.destroystokyo.paper.entity.Pathfinder;
 import com.destroystokyo.paper.entity.ai.MobGoals;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import dev.sinnernpc.api.NpcInteractEvent;
+import dev.sinnernpc.hook.ViewerSkins;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.event.player.PlayerTrackEntityEvent;
+import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -81,6 +87,7 @@ class NpcCommandsTest {
     private Map<UUID, UUID> selections;
     private NpcStore store;
     private NpcEditMenu editor;
+    private PluginManager pluginManager;
 
     @TempDir
     Path directory;
@@ -88,6 +95,10 @@ class NpcCommandsTest {
     @BeforeEach
     void setUp() throws Exception {
         plugin = mock(SinnerNPCPlugin.class, CALLS_REAL_METHODS);
+        Server server = mock(Server.class);
+        pluginManager = mock(PluginManager.class);
+        when(plugin.getServer()).thenReturn(server);
+        when(server.getPluginManager()).thenReturn(pluginManager);
         messages = mock(NpcMessages.class);
         player = mock(Player.class);
         playerId = UUID.randomUUID();
@@ -100,6 +111,7 @@ class NpcCommandsTest {
         field("npcs", npcs);
         field("selections", selections);
         field("skinRefreshes", new LinkedHashMap<>());
+        field("viewerSkins", new LinkedHashMap<>());
         field("spawned", new LinkedHashMap<>());
         field("walking", new LinkedHashMap<>());
         field("navigationCarriers", new LinkedHashMap<>());
@@ -142,7 +154,132 @@ class NpcCommandsTest {
         assertEquals(List.of("loop", "reverse"), complete("route", "mode", ""));
         assertEquals(List.of("clear"), complete("gear", "hand", "c"));
         assertEquals(List.of("locked", "unlocked"), complete("age", "-24000", ""));
+        assertEquals(List.of("on", "off"), complete("viewerskin", "o"));
         assertEquals(List.of(), complete("copy", "Guide", ""));
+    }
+
+    @Test
+    void viewerSkinsFollowTrackingAndProfileChangesIndependently() throws Exception {
+        ViewerSkins hook = mock(ViewerSkins.class);
+        when(hook.name()).thenReturn("PaperViewerSkins");
+        when(hook.available()).thenReturn(true);
+        HookManager manager = new HookManager();
+        manager.register(hook);
+        field("hooks", manager);
+        UUID entityId = UUID.randomUUID();
+        Mannequin mannequin = mock(Mannequin.class);
+        when(mannequin.getUniqueId()).thenReturn(entityId);
+        when(mannequin.isValid()).thenReturn(true);
+        when(mannequin.getProfile()).thenReturn(mock(ResolvableProfile.class));
+        field("spawned", new LinkedHashMap<>(Map.of(id, entityId)));
+        npcs.put(id, npcs.get(id).withViewerSkin(true));
+        NamespacedKey key = new NamespacedKey("sinnernpc", "npc");
+        field("npcKey", key);
+        PersistentDataContainer data = mock(PersistentDataContainer.class);
+        when(mannequin.getPersistentDataContainer()).thenReturn(data);
+        when(data.get(key, PersistentDataType.STRING)).thenReturn(id.toString());
+        Player other = mock(Player.class);
+        when(other.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(player.getName()).thenReturn("First");
+        when(other.getName()).thenReturn("Second");
+        when(player.isOnline()).thenReturn(true);
+        when(other.isOnline()).thenReturn(true);
+        when(mannequin.isTrackedBy(player)).thenReturn(true);
+        when(mannequin.isTrackedBy(other)).thenReturn(true);
+        when(mannequin.getTrackedBy()).thenReturn(java.util.Set.of(player, other));
+        PlayerProfile firstProfile = mock(PlayerProfile.class);
+        PlayerProfile secondProfile = mock(PlayerProfile.class);
+        when(player.getPlayerProfile()).thenReturn(firstProfile);
+        when(other.getPlayerProfile()).thenReturn(secondProfile);
+        when(firstProfile.getProperties()).thenReturn(java.util.Set.of());
+        when(secondProfile.getProperties()).thenReturn(java.util.Set.of());
+        BukkitScheduler scheduler = mock(BukkitScheduler.class);
+        when(plugin.getServer().getScheduler()).thenReturn(scheduler);
+        PlayerTrackEntityEvent first = mock(PlayerTrackEntityEvent.class);
+        when(first.getEntity()).thenReturn(mannequin);
+        when(first.getPlayer()).thenReturn(player);
+        PlayerTrackEntityEvent second = mock(PlayerTrackEntityEvent.class);
+        when(second.getEntity()).thenReturn(mannequin);
+        when(second.getPlayer()).thenReturn(other);
+        plugin.onTrack(first);
+        plugin.onTrack(second);
+        ArgumentCaptor<Runnable> tasks = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler, times(2)).runTask(eq(plugin), tasks.capture());
+        tasks.getAllValues().forEach(Runnable::run);
+        verify(hook).showOwnSkin(player, mannequin);
+        verify(hook).showOwnSkin(other, mannequin);
+        Method update = SinnerNPCPlugin.class.getDeclaredMethod("updateViewerSkins");
+        update.setAccessible(true);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getEntity(entityId)).thenReturn(mannequin);
+            update.invoke(plugin);
+            verify(hook, times(1)).showOwnSkin(player, mannequin);
+            when(player.getName()).thenReturn("Changed");
+            update.invoke(plugin);
+            verify(hook, times(2)).showOwnSkin(player, mannequin);
+            verify(hook, times(1)).showOwnSkin(other, mannequin);
+            PlayerUntrackEntityEvent untrack = mock(PlayerUntrackEntityEvent.class);
+            when(untrack.getEntity()).thenReturn(mannequin);
+            when(untrack.getPlayer()).thenReturn(other);
+            plugin.onUntrack(untrack);
+            update.invoke(plugin);
+            verify(hook, times(2)).showOwnSkin(other, mannequin);
+        }
+    }
+
+    @Test
+    void viewerSkinCommandRequiresHookAndPreservesSavedSkin() throws Exception {
+        selections.put(playerId, id);
+        npcs.put(id, npcs.get(id).withSkin("Notch", "", false).withSpawned(false));
+        command("viewerskin", "on");
+        assertFalse(npcs.get(id).viewerSkin());
+        verify(messages).send(player, "viewer-skin-unavailable");
+        ViewerSkins hook = mock(ViewerSkins.class);
+        when(hook.name()).thenReturn("PaperViewerSkins");
+        when(hook.available()).thenReturn(true);
+        HookManager manager = new HookManager();
+        manager.register(hook);
+        field("hooks", manager);
+        command("viewerskin", "on");
+        assertTrue(npcs.get(id).viewerSkin());
+        assertEquals("Notch", npcs.get(id).skinName());
+        command("viewerskin", "off");
+        assertFalse(npcs.get(id).viewerSkin());
+        assertEquals("Notch", npcs.get(id).skinName());
+        command("viewerskin", "on");
+        command("skin", "Alex");
+        assertFalse(npcs.get(id).viewerSkin());
+        assertEquals("Alex", npcs.get(id).skinName());
+    }
+
+    @Test
+    void disablingViewerSkinRestoresTheSavedProfileToTrackedPlayers() throws Exception {
+        ViewerSkins hook = mock(ViewerSkins.class);
+        when(hook.name()).thenReturn("PaperViewerSkins");
+        when(hook.available()).thenReturn(true);
+        HookManager manager = new HookManager();
+        manager.register(hook);
+        field("hooks", manager);
+        UUID entityId = UUID.randomUUID();
+        Mannequin mannequin = mock(Mannequin.class);
+        when(mannequin.getUniqueId()).thenReturn(entityId);
+        when(mannequin.isValid()).thenReturn(true);
+        when(mannequin.getTrackedBy()).thenReturn(java.util.Set.of(player));
+        field("spawned", new LinkedHashMap<>(Map.of(id, entityId)));
+        selections.put(playerId, id);
+        npcs.put(id, npcs.get(id).withSkin("Notch", "", false).withViewerSkin(true));
+        BukkitScheduler scheduler = mock(BukkitScheduler.class);
+        when(plugin.getServer().getScheduler()).thenReturn(scheduler);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getEntity(entityId)).thenReturn(mannequin);
+            command("viewerskin", "off");
+            ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+            verify(scheduler).runTask(eq(plugin), task.capture());
+            task.getValue().run();
+        }
+        verify(hook).restoreSkin(player, mannequin);
+        assertEquals("Notch", npcs.get(id).skinName());
+        assertFalse(npcs.get(id).viewerSkin());
     }
 
     @Test
@@ -850,6 +987,118 @@ class NpcCommandsTest {
         plugin.onInteract(event);
         verify(player).performCommand("help Tester");
         verify(event, times(2)).setCancelled(true);
+    }
+
+    @Test
+    void transferFiresCancellableEventAndSendsProxyMessage() throws Exception {
+        npcs.put(id, npcs.get(id).withAction("help").withTargetServer("lobby-2"));
+        Entity entity = mock(Entity.class);
+        UUID entityId = UUID.randomUUID();
+        when(entity.getUniqueId()).thenReturn(entityId);
+        field("spawned", new LinkedHashMap<>(Map.of(id, entityId)));
+        NamespacedKey key = new NamespacedKey("sinnernpc", "npc");
+        field("npcKey", key);
+        PersistentDataContainer data = mock(PersistentDataContainer.class);
+        when(entity.getPersistentDataContainer()).thenReturn(data);
+        when(data.get(key, PersistentDataType.STRING)).thenReturn(id.toString());
+        PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+        when(event.getRightClicked()).thenReturn(entity);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getHand()).thenReturn(EquipmentSlot.HAND);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            NpcInteractEvent npcEvent = invocation.getArgument(0);
+            assertEquals(id, npcEvent.getNpcId());
+            assertEquals("Guide", npcEvent.getNpcName());
+            assertEquals(player, npcEvent.getPlayer());
+            npcEvent.setCancelled(true);
+            return null;
+        }).doNothing().when(pluginManager).callEvent(any(NpcInteractEvent.class));
+        plugin.onInteract(event);
+        verify(player, never()).sendPluginMessage(any(), any(), any());
+        plugin.onInteract(event);
+        ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+        verify(player).sendPluginMessage(eq(plugin), eq("BungeeCord"), bytes.capture());
+        DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes.getValue()));
+        assertEquals("Connect", input.readUTF());
+        assertEquals("lobby-2", input.readUTF());
+        assertEquals(0, input.available());
+        verify(player, never()).performCommand(any());
+    }
+
+    @Test
+    void serverAndCenterCommandsPreserveSettings() {
+        World world = mock(World.class);
+        Location original = new Location(world, -0.1, 64.25, -2.9, 45, 10);
+        npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide", original, "", "", "")
+                .withSpawned(false));
+        command("sel", "Guide");
+        command("server", "lobby-2");
+        command("server", "bad/name");
+        assertEquals("lobby-2", npcs.get(id).targetServer());
+        command("center");
+        assertEquals(new Location(world, -0.5, 64.25, -2.5, 45, 10), npcs.get(id).location());
+        assertEquals("lobby-2", npcs.get(id).copy(UUID.randomUUID(), "Copy").targetServer());
+        command("server", "clear");
+        assertEquals("", npcs.get(id).targetServer());
+    }
+
+    @Test
+    void centerUsesLoadedPositionAndRejectsPassengers() throws Exception {
+        World world = mock(World.class);
+        Location saved = new Location(world, 10, 64, 10);
+        Location current = new Location(world, -3.2, 67, 5.9, 80, 15);
+        npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide", saved, "", "", ""));
+        UUID entityId = UUID.randomUUID();
+        Entity entity = mock(Entity.class);
+        when(entity.getLocation()).thenReturn(current);
+        when(entity.getPassengers()).thenReturn(List.of(player), List.of());
+        field("spawned", new LinkedHashMap<>(Map.of(id, entityId)));
+        selections.put(playerId, id);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getEntity(entityId)).thenReturn(entity);
+            command("center");
+            assertEquals(saved, npcs.get(id).location());
+            verify(messages).send(player, "navigation-passengers");
+            command("center");
+            assertEquals(new Location(world, -3.5, 67, 5.5, 80, 15), npcs.get(id).location());
+            verify(entity).remove();
+        }
+    }
+
+    @Test
+    void hiddenNameIsNotAppliedWhenNpcSpawns() throws Exception {
+        World world = mock(World.class);
+        Villager entity = mock(Villager.class);
+        when(entity.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(entity.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
+        when(world.isChunkLoaded(0, 0)).thenReturn(true);
+        when(world.spawnEntity(any(Location.class), eq(EntityType.VILLAGER))).thenReturn(entity);
+        field("npcKey", new NamespacedKey("sinnernpc", "npc"));
+        npcs.put(id, new NpcDefinition(id, EntityType.VILLAGER, "Guide",
+                new Location(world, 0, 64, 0), "", "", "")
+                .withDisplay("Welcome", false).withSpawned(false));
+        selections.put(playerId, id);
+        command("spawn");
+        verify(entity).customName(null);
+        verify(entity).setCustomNameVisible(false);
+    }
+
+    @Test
+    void hidingAndRestoringNameChangesEntityMetadata() throws Exception {
+        UUID entityId = UUID.randomUUID();
+        Mannequin mannequin = mock(Mannequin.class);
+        field("spawned", new LinkedHashMap<>(Map.of(id, entityId)));
+        net.kyori.adventure.text.Component display = net.kyori.adventure.text.Component.text("Guide");
+        when(messages.format("Guide")).thenReturn(display);
+        selections.put(playerId, id);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getEntity(entityId)).thenReturn(mannequin);
+            command("namevisible", "off");
+            verify(mannequin).customName(null);
+            assertEquals("Guide", npcs.get(id).displayName());
+            command("namevisible", "on");
+            verify(mannequin).customName(display);
+        }
     }
 
     @Test

@@ -35,7 +35,7 @@ public record NpcDefinition(UUID id, EntityType type, String name, Location loca
                             String skinTexture, boolean slimSkin, UUID skinUuid, SignedSkin signedSkin,
                             AgeSettings ageSettings, List<Waypoint> waypoints, boolean reverseRoute,
                             boolean spawned, Map<Flag, Boolean> flags, WanderSettings wanderSettings,
-                            Map<NpcMobProperty, String> properties) {
+                            Map<NpcMobProperty, String> properties, String targetServer, boolean viewerSkin) {
     public record SignedSkin(String value, String signature) {
     }
 
@@ -122,7 +122,7 @@ public record NpcDefinition(UUID id, EntityType type, String name, Location loca
     public NpcDefinition(UUID id, EntityType type, String name, Location location, String clickCommand,
                          String hologramText, String skinName) {
         this(id, type, name, location, clickCommand, hologramText, skinName, name, true,
-                LookMode.OFF, Map.of(), "", false, null, null, null, List.of(), false, true, Map.of(), null, Map.of());
+                LookMode.OFF, Map.of(), "", false, null, null, null, List.of(), false, true, Map.of(), null, Map.of(), "", false);
     }
 
     public static boolean validSkinName(String name) {
@@ -140,98 +140,110 @@ public record NpcDefinition(UUID id, EntityType type, String name, Location loca
 
     public NpcDefinition withAction(String action) {
         return new NpcDefinition(id, type, name, location, action, hologramText, skinName, displayName,
-                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withName(String selectionName) {
         return new NpcDefinition(id, type, selectionName, location, clickCommand, hologramText, skinName,
-                displayName, nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                displayName, nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withHologram(String text) {
         return new NpcDefinition(id, type, name, location, clickCommand, text, skinName, displayName,
-                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withSkin(String username, String texture, boolean slim) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, username, displayName,
-                nameVisible, lookMode, equipment, texture, slim, null, null, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, texture, slim, null, null, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, false);
     }
 
     public NpcDefinition withSkinUuid(UUID uuid) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, "", displayName,
-                nameVisible, lookMode, equipment, "", false, uuid, null, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, "", false, uuid, null, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, false);
     }
 
     public NpcDefinition withSignedSkin(String value, String signature) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, "", displayName,
-                nameVisible, lookMode, equipment, "", false, null, new SignedSkin(value, signature), ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, "", false, null, new SignedSkin(value, signature), ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, false);
     }
 
     public NpcDefinition withDisplay(String display, boolean visible) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, display,
-                visible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                visible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withLook(LookMode mode) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
-                nameVisible, mode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, mode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withEquipment(Map<EquipmentSlot, ItemStack> items) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
-                nameVisible, lookMode, items, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, items, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withAge(AgeSettings age) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
-                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, age, waypoints, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, age, waypoints, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withWaypoints(List<Waypoint> points) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
-                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, points, reverseRoute, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, points, reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withRouteReverse(boolean reverse) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
-                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverse, spawned, flags, wanderSettings, properties);
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints, reverse, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withSpawned(boolean shouldSpawn) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, shouldSpawn, flags, wanderSettings, properties);
+                reverseRoute, shouldSpawn, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withLocation(Location spawnLocation) {
         return new NpcDefinition(id, type, name, spawnLocation, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, spawned, flags, wanderSettings, properties);
+                reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withType(EntityType entityType) {
         return new NpcDefinition(id, entityType, name, location, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, spawned, flags, wanderSettings, properties);
+                reverseRoute, spawned, flags, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withFlags(Map<Flag, Boolean> values) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, spawned, values, wanderSettings, properties);
+                reverseRoute, spawned, values, wanderSettings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withWander(WanderSettings settings) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, spawned, flags, settings, properties);
+                reverseRoute, spawned, flags, settings, properties, targetServer, viewerSkin);
     }
 
     public NpcDefinition withProperties(Map<NpcMobProperty, String> values) {
         return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
                 nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
-                reverseRoute, spawned, flags, wanderSettings, values);
+                reverseRoute, spawned, flags, wanderSettings, values, targetServer, viewerSkin);
+    }
+
+    public NpcDefinition withTargetServer(String server) {
+        return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
+                reverseRoute, spawned, flags, wanderSettings, properties, server, viewerSkin);
+    }
+
+    public NpcDefinition withViewerSkin(boolean enabled) {
+        return new NpcDefinition(id, type, name, location, clickCommand, hologramText, skinName, displayName,
+                nameVisible, lookMode, equipment, skinTexture, slimSkin, skinUuid, signedSkin, ageSettings, waypoints,
+                reverseRoute, spawned, flags, wanderSettings, properties, targetServer, enabled);
     }
 
     public NpcDefinition copy(UUID newId, String selectionName) {
@@ -243,6 +255,6 @@ public record NpcDefinition(UUID id, EntityType type, String name, Location loca
         return new NpcDefinition(newId, type, selectionName, location.clone(), clickCommand, hologramText, skinName,
                 copiedDisplay, nameVisible, lookMode, copiedEquipment, skinTexture, slimSkin, skinUuid, signedSkin,
                 ageSettings, copiedWaypoints, reverseRoute, spawned, flags, wanderSettings == null ? null
-                        : new WanderSettings(wanderSettings.anchor(), wanderSettings.radius()), properties);
+                        : new WanderSettings(wanderSettings.anchor(), wanderSettings.radius()), properties, targetServer, viewerSkin);
     }
 }

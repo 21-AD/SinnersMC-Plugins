@@ -2,15 +2,22 @@ package dev.sinnernpc;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import dev.sinnernpc.api.NpcInteractEvent;
 import dev.sinnernpc.hook.DecentHologramsHook;
 import dev.sinnernpc.hook.Hook;
 import dev.sinnernpc.hook.HookManager;
 import dev.sinnernpc.hook.NpcHolograms;
+import dev.sinnernpc.hook.PaperViewerSkins;
 import dev.sinnernpc.hook.VaultHook;
+import dev.sinnernpc.hook.ViewerSkins;
 import dev.sinnermc.update.SinnerUpdateChecker;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.entity.LookAnchor;
+import io.papermc.paper.event.player.PlayerTrackEntityEvent;
+import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -64,6 +71,7 @@ import org.bukkit.entity.PolarBear;
 import org.bukkit.entity.Turtle;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
@@ -80,6 +88,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.IllegalPluginAccessException;
+import org.bukkit.plugin.messaging.ChannelNotRegisteredException;
+import org.bukkit.plugin.messaging.MessageTooLargeException;
 import org.bukkit.profile.PlayerTextures;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -97,11 +107,16 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, WanderState> wanderers = new LinkedHashMap<>();
     private final Map<UUID, UUID> selections = new LinkedHashMap<>();
     private final Map<UUID, UUID> skinRefreshes = new LinkedHashMap<>();
+    private final Map<ViewerKey, ViewerState> viewerSkins = new LinkedHashMap<>();
     private NpcStore store;
     private NamespacedKey npcKey;
     private NpcMenu menu;
     private NpcEditMenu editor;
     private NpcMessages messages;
+
+    private record ViewerKey(UUID npc, UUID viewer) { }
+
+    private record ViewerState(String name, Set<ProfileProperty> properties, ResolvableProfile profile) { }
 
     private static final class Patrol {
         private int next;
@@ -145,7 +160,18 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
         if (getServer().getPluginManager().isPluginEnabled("BetterGUI")) {
             hooks.register(new BetterGuiHook(this));
         }
+        if (getServer().getMinecraftVersion().equals("26.3")) {
+            try {
+                hooks.register(new PaperViewerSkins());
+            } catch (ReflectiveOperationException | LinkageError | SecurityException
+                     | java.lang.reflect.InaccessibleObjectException exception) {
+                getLogger().log(Level.WARNING, "Per-viewer skins are unavailable on this Paper build.", exception);
+            }
+        } else {
+            getLogger().warning("Per-viewer skins require a supported Paper 26.3 build.");
+        }
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
         menu = new NpcMenu(npcs, messages);
         getServer().getPluginManager().registerEvents(menu, this);
         editor = new NpcEditMenu(this, npcs, messages);
@@ -157,6 +183,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, this::updatePatrols, 1L, 1L);
         getServer().getScheduler().runTaskTimer(this, this::updateWandering, 1L, 1L);
         getServer().getScheduler().runTaskTimer(this, this::updateRiding, 1L, 1L);
+        getServer().getScheduler().runTaskTimer(this, this::updateViewerSkins, 20L, 20L);
         SinnerUpdateChecker.check(this);
     }
 
@@ -166,10 +193,15 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
             despawn(id);
         }
         hooks.disableAll();
+        getServer().getMessenger().unregisterOutgoingPluginChannel(this, "BungeeCord");
     }
 
     private void spawnIfLoaded(NpcDefinition npc) {
         if (!npc.spawned()) {
+            return;
+        }
+        if (npc.viewerSkin() && viewerSkinHook() == null) {
+            getLogger().warning("NPC " + npc.id() + " cannot spawn: per-viewer skins are unavailable.");
             return;
         }
         Location location = npc.location();
@@ -195,7 +227,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                 ageable.setAge(npc.ageSettings().age());
                 ageable.setAgeLock(npc.ageSettings().locked());
             }
-            living.customName(messages.format(npc.displayName()));
+            living.customName(npc.nameVisible() ? messages.format(npc.displayName()) : null);
             living.setCustomNameVisible(npc.nameVisible());
             EntityEquipment equipment = living.getEquipment();
             if (equipment != null) {
@@ -223,6 +255,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
     }
 
     private void despawn(UUID id) {
+        viewerSkins.keySet().removeIf(key -> key.npc().equals(id));
         skinRefreshes.remove(id);
         stopSteering(id);
         NpcHolograms holograms = holograms();
@@ -276,6 +309,109 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
             mannequin.setProfile(npc.skinName().isEmpty() ? Mannequin.defaultProfile()
                     : ResolvableProfile.resolvableProfile().name(npc.skinName()).build());
         }
+    }
+
+    private ViewerSkins viewerSkinHook() {
+        Hook hook = hooks.get("PaperViewerSkins");
+        return hook instanceof ViewerSkins skins && skins.available() ? skins : null;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTrack(PlayerTrackEntityEvent event) {
+        if (!(event.getEntity() instanceof Mannequin mannequin)) {
+            return;
+        }
+        NpcDefinition npc = findNpc(mannequin);
+        if (npc != null && npc.viewerSkin()) {
+            UUID id = npc.id();
+            Player viewer = event.getPlayer();
+            getServer().getScheduler().runTask(this, () -> updateViewerSkin(id, mannequin, viewer, true));
+        }
+    }
+
+    @EventHandler
+    public void onUntrack(PlayerUntrackEntityEvent event) {
+        NpcDefinition npc = findNpc(event.getEntity());
+        if (npc != null) {
+            viewerSkins.remove(new ViewerKey(npc.id(), event.getPlayer().getUniqueId()));
+        }
+    }
+
+    private void updateViewerSkins() {
+        for (NpcDefinition npc : npcs.values()) {
+            if (!npc.viewerSkin()) {
+                continue;
+            }
+            UUID entityId = spawned.get(npc.id());
+            Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
+            if (entity instanceof Mannequin mannequin) {
+                for (Player viewer : mannequin.getTrackedBy()) {
+                    updateViewerSkin(npc.id(), mannequin, viewer, false);
+                    if (!mannequin.isValid()) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void updateViewerSkin(UUID id, Mannequin mannequin, Player viewer, boolean force) {
+        NpcDefinition npc = npcs.get(id);
+        if (npc == null || !npc.viewerSkin() || !mannequin.isValid() || !viewer.isOnline()
+                || !mannequin.getUniqueId().equals(spawned.get(id)) || !mannequin.isTrackedBy(viewer)) {
+            return;
+        }
+        ViewerSkins hook = viewerSkinHook();
+        if (hook == null) {
+            getLogger().severe("Per-viewer skin hook became unavailable; despawning NPC " + id);
+            despawn(id);
+            return;
+        }
+        ViewerKey key = new ViewerKey(id, viewer.getUniqueId());
+        ViewerState state = new ViewerState(viewer.getName(),
+                Set.copyOf(viewer.getPlayerProfile().getProperties()), mannequin.getProfile());
+        if (!force && state.equals(viewerSkins.get(key))) {
+            return;
+        }
+        try {
+            hook.showOwnSkin(viewer, mannequin);
+            viewerSkins.put(key, state);
+        } catch (IllegalStateException exception) {
+            getLogger().log(Level.SEVERE, "Unable to update viewer skin; despawning NPC " + id, exception);
+            despawn(id);
+        }
+    }
+
+    private void refreshViewerSkins(NpcDefinition npc, Mannequin mannequin, boolean restore) {
+        viewerSkins.keySet().removeIf(key -> key.npc().equals(npc.id()));
+        getServer().getScheduler().runTask(this, () -> {
+            if (!mannequin.isValid() || !mannequin.getUniqueId().equals(spawned.get(npc.id()))) {
+                return;
+            }
+            NpcDefinition current = npcs.get(npc.id());
+            if (current == null || current.viewerSkin() == restore) {
+                return;
+            }
+            for (Player viewer : mannequin.getTrackedBy()) {
+                if (!restore) {
+                    updateViewerSkin(npc.id(), mannequin, viewer, true);
+                    if (!mannequin.isValid()) {
+                        break;
+                    }
+                } else {
+                    ViewerSkins hook = viewerSkinHook();
+                    if (hook == null) {
+                        getLogger().severe("Cannot restore NPC skin: per-viewer skin hook is unavailable.");
+                        return;
+                    }
+                    try {
+                        hook.restoreSkin(viewer, mannequin);
+                    } catch (IllegalStateException exception) {
+                        getLogger().log(Level.SEVERE, "Unable to restore NPC skin for viewer " + viewer.getName(), exception);
+                    }
+                }
+            }
+        });
     }
 
     private static void applyFlag(LivingEntity entity, NpcDefinition.Flag flag, boolean enabled) {
@@ -852,6 +988,15 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
         event.setCancelled(true);
         if (event.getHand() == EquipmentSlot.HAND) {
             Player player = event.getPlayer();
+            NpcInteractEvent npcEvent = new NpcInteractEvent(npc.id(), npc.name(), player, event.getHand());
+            getServer().getPluginManager().callEvent(npcEvent);
+            if (npcEvent.isCancelled()) {
+                return;
+            }
+            npc = npcs.get(npc.id());
+            if (npc == null || !event.getRightClicked().getUniqueId().equals(spawned.get(npc.id()))) {
+                return;
+            }
             if (npc.flags().getOrDefault(NpcDefinition.Flag.RIDABLE, false) && !player.isSneaking()
                     && event.getRightClicked().getUniqueId().equals(spawned.get(npc.id()))) {
                 if (!player.hasPermission("sinnernpc.ride")) {
@@ -866,6 +1011,18 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                     stopWalking(npc.id());
                     messages.send(player, "ride-mounted");
                 }
+            } else if (!npc.targetServer().isEmpty()) {
+                try {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    DataOutputStream output = new DataOutputStream(bytes);
+                    output.writeUTF("Connect");
+                    output.writeUTF(npc.targetServer());
+                    player.sendPluginMessage(this, "BungeeCord", bytes.toByteArray());
+                } catch (IOException | IllegalArgumentException | IllegalStateException
+                         | ChannelNotRegisteredException | MessageTooLargeException exception) {
+                    getLogger().log(Level.WARNING, "Unable to send proxy transfer request for NPC " + npc.id(), exception);
+                    messages.send(player, "server-transfer-failed");
+                }
             } else if (!npc.clickCommand().isBlank()) {
                 String command = npc.clickCommand().replace("%player%", player.getName());
                 if (!player.performCommand(command)) {
@@ -878,6 +1035,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         selections.remove(event.getPlayer().getUniqueId());
+        viewerSkins.keySet().removeIf(key -> key.viewer().equals(event.getPlayer().getUniqueId()));
     }
 
     @Override
@@ -1002,7 +1160,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             String subcommand = args[0].toLowerCase(Locale.ROOT);
-            if (List.of("walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "flag", "property", "copy", "type", "remove", "skin", "skinfile", "skinrefresh", "hologram", "action", "display", "rename", "age",
+            if (List.of("walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "center", "server", "flag", "property", "copy", "type", "remove", "skin", "viewerskin", "skinfile", "skinrefresh", "hologram", "action", "display", "rename", "age",
                     "namevisible", "looknear", "lookfar", "lookoff", "gear").contains(subcommand)) {
                 args = resolveArguments(sender, args, subcommand);
                 if (args == null) {
@@ -1013,7 +1171,10 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                     || (args[0].equalsIgnoreCase("remove") && args.length == 2)
                     || (List.of("spawn", "despawn").contains(subcommand) && args.length == 2)
                     || (List.of("tp", "tphere").contains(subcommand) && args.length == 2)
+                    || (subcommand.equals("center") && args.length == 2)
+                    || (subcommand.equals("server") && args.length == 3)
                     || (args[0].equalsIgnoreCase("skin") && args.length == 3)
+                    || (subcommand.equals("viewerskin") && args.length == 3)
                     || (args[0].equalsIgnoreCase("skinfile") && args.length >= 3 && args.length <= 4)
                     || (args[0].equalsIgnoreCase("skinrefresh") && args.length == 2)
                     || (args[0].equalsIgnoreCase("hologram") && args.length >= 3)
@@ -1165,7 +1326,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                         messages.send(sender, "invalid-type");
                         return true;
                     }
-                    if (type != EntityType.PLAYER && (!npc.skinName().isEmpty() || !npc.skinTexture().isEmpty()
+                    if (type != EntityType.PLAYER && (npc.viewerSkin() || !npc.skinName().isEmpty() || !npc.skinTexture().isEmpty()
                             || npc.skinUuid() != null || npc.signedSkin() != null)) {
                         messages.send(sender, "type-clear-skin");
                         return true;
@@ -1205,12 +1366,24 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                         return true;
                     }
                     messages.send(sender, "type-updated", "type", type.name());
-                } else if (args[0].equalsIgnoreCase("tphere")) {
-                    if (!(sender instanceof Player player)) {
+                } else if (subcommand.equals("tphere") || subcommand.equals("center")) {
+                    if (subcommand.equals("tphere") && !(sender instanceof Player)) {
                         messages.send(sender, "player-only");
                         return true;
                     }
-                    Location destination = player.getLocation().clone();
+                    UUID entityId = spawned.get(id);
+                    Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
+                    if (subcommand.equals("center") && entity != null && !entity.getPassengers().isEmpty()) {
+                        messages.send(sender, "navigation-passengers");
+                        return true;
+                    }
+                    Location destination = subcommand.equals("tphere")
+                            ? ((Player) sender).getLocation().clone()
+                            : (entity == null ? npc.location() : entity.getLocation()).clone();
+                    if (subcommand.equals("center")) {
+                        destination.setX(destination.getBlockX() + 0.5);
+                        destination.setZ(destination.getBlockZ() + 0.5);
+                    }
                     if (npc.wanderSettings() != null && !npc.wanderSettings().contains(destination)) {
                         messages.send(sender, "move-wander-outside");
                         return true;
@@ -1230,7 +1403,16 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                         messages.send(sender, "changed-spawn-failed");
                         return true;
                     }
-                    messages.send(sender, "npc-moved");
+                    messages.send(sender, subcommand.equals("center") ? "npc-centered" : "npc-moved");
+                } else if (subcommand.equals("server")) {
+                    String server = args[2].equalsIgnoreCase("clear") ? "" : args[2];
+                    if (!server.isEmpty() && !server.matches("[A-Za-z0-9_.-]{1,128}")) {
+                        messages.send(sender, "server-invalid");
+                        return true;
+                    }
+                    updated.put(id, npc.withTargetServer(server));
+                    commit(updated);
+                    messages.send(sender, server.isEmpty() ? "server-cleared" : "server-updated", "server", server);
                 } else if (args[0].equalsIgnoreCase("flag")) {
                     NpcDefinition.Flag flag;
                     try {
@@ -1530,6 +1712,38 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                         ageable.setAgeLock(changed.ageSettings().locked());
                     }
                     messages.send(sender, "age-updated");
+                } else if (subcommand.equals("viewerskin")) {
+                    if (npc.type() != EntityType.PLAYER) {
+                        messages.send(sender, "skin-player-only");
+                        return true;
+                    }
+                    if (!args[2].equalsIgnoreCase("on") && !args[2].equalsIgnoreCase("off")) {
+                        messages.send(sender, "invalid-arguments");
+                        return true;
+                    }
+                    boolean enabled = args[2].equalsIgnoreCase("on");
+                    if (enabled && viewerSkinHook() == null) {
+                        messages.send(sender, "viewer-skin-unavailable");
+                        return true;
+                    }
+                    NpcDefinition changed = npc.withViewerSkin(enabled);
+                    skinRefreshes.remove(id);
+                    updated.put(id, changed);
+                    commit(updated);
+                    UUID entityId = spawned.get(id);
+                    Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
+                    if (entity instanceof Mannequin mannequin) {
+                        refreshViewerSkins(changed, mannequin, !enabled);
+                    } else {
+                        try {
+                            spawnIfLoaded(changed);
+                        } catch (RuntimeException exception) {
+                            getLogger().log(Level.WARNING, "Unable to spawn NPC " + id + " after changing viewer skin mode", exception);
+                            messages.send(sender, "changed-spawn-failed");
+                            return true;
+                        }
+                    }
+                    messages.send(sender, "viewer-skin-updated", "value", enabled ? "on" : "off");
                 } else if (args[0].equalsIgnoreCase("skin")) {
                     if (npc.type() != EntityType.PLAYER) {
                         messages.send(sender, "skin-player-only");
@@ -1550,6 +1764,9 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                     Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
                     if (entity instanceof Mannequin mannequin) {
                         applySkin(mannequin, changed);
+                        if (npc.viewerSkin()) {
+                            refreshViewerSkins(changed, mannequin, true);
+                        }
                     }
                     messages.send(sender, "skin-updated");
                 } else if (args[0].equalsIgnoreCase("skinfile")) {
@@ -1580,6 +1797,9 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                     Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
                     if (entity instanceof Mannequin mannequin) {
                         applySkin(mannequin, changed);
+                        if (npc.viewerSkin()) {
+                            refreshViewerSkins(changed, mannequin, true);
+                        }
                     }
                     messages.send(sender, "skinfile-updated");
                 } else if (args[0].equalsIgnoreCase("skinrefresh")) {
@@ -1635,7 +1855,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                     UUID entityId = spawned.get(id);
                     Entity entity = entityId == null ? null : Bukkit.getEntity(entityId);
                     if (entity instanceof LivingEntity living) {
-                        living.customName(messages.format(display));
+                        living.customName(visible ? messages.format(display) : null);
                         living.setCustomNameVisible(visible);
                     }
                     if (args[0].equalsIgnoreCase("display")) {
@@ -1915,6 +2135,10 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
             messages.send(sender, "skin-player-only");
             return;
         }
+        if (npc.viewerSkin()) {
+            messages.send(sender, "viewer-skin-refresh");
+            return;
+        }
         UUID id = npc.id();
         if (!npc.skinTexture().isEmpty()) {
             try {
@@ -1986,7 +2210,7 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
     }
 
     private String[] resolveArguments(CommandSender sender, String[] args, String subcommand) {
-        boolean noValue = List.of("walk", "spawn", "despawn", "tp", "tphere", "remove", "skinrefresh", "looknear", "lookfar", "lookoff")
+        boolean noValue = List.of("walk", "spawn", "despawn", "tp", "tphere", "center", "remove", "skinrefresh", "looknear", "lookfar", "lookoff")
                 .contains(subcommand);
         boolean look = subcommand.startsWith("look");
         boolean selectedCopy = subcommand.equals("copy") && sender instanceof Player player
@@ -2042,8 +2266,8 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
         Set<String> options = new LinkedHashSet<>();
         String subcommand = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 1) {
-            options.addAll(List.of("create", "sel", "select", "list", "menu", "listmenu", "edit", "migrate", "walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "flag", "property", "copy", "type", "remove", "action", "age",
-                    "hologram", "skin", "skinfile", "skinrefresh", "rename", "display", "namevisible", "looknear", "lookfar",
+            options.addAll(List.of("create", "sel", "select", "list", "menu", "listmenu", "edit", "migrate", "walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "center", "server", "flag", "property", "copy", "type", "remove", "action", "age",
+                    "hologram", "skin", "viewerskin", "skinfile", "skinrefresh", "rename", "display", "namevisible", "looknear", "lookfar",
                     "lookoff", "gear"));
         } else if (subcommand.equals("migrate")) {
             if (args.length == 2) {
@@ -2066,8 +2290,8 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
             if (args.length == 2 && !args[1].isEmpty()) {
                 npcs.keySet().stream().map(UUID::toString).forEach(options::add);
             }
-        } else if (List.of("walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "flag", "property", "copy", "type",
-                "remove", "action", "age", "hologram", "skin", "skinfile", "skinrefresh", "rename", "display", "namevisible",
+        } else if (List.of("walk", "route", "guide", "wander", "spawn", "despawn", "tp", "tphere", "center", "server", "flag", "property", "copy", "type",
+                "remove", "action", "age", "hologram", "skin", "viewerskin", "skinfile", "skinrefresh", "rename", "display", "namevisible",
                 "looknear", "lookfar", "lookoff", "gear").contains(subcommand)) {
             UUID selectedId = sender instanceof Player player ? selections.get(player.getUniqueId()) : null;
             NpcDefinition selected = selectedId == null ? null : npcs.get(selectedId);
@@ -2141,9 +2365,9 @@ public final class SinnerNPCPlugin extends JavaPlugin implements Listener {
                             .map(property -> property.name().toLowerCase(Locale.ROOT)).forEach(options::add);
                 }
                 case "gear" -> options.addAll(List.of("hand", "offhand", "head", "chest", "legs", "feet"));
-                case "namevisible", "looknear", "lookfar" -> options.addAll(List.of("on", "off"));
+                case "namevisible", "viewerskin", "looknear", "lookfar" -> options.addAll(List.of("on", "off"));
                 case "age" -> options.addAll(List.of("clear", "0", "-24000"));
-                case "action", "hologram", "skin" -> {
+                case "action", "hologram", "skin", "server" -> {
                     options.add("clear");
                     if (subcommand.equals("skin")) {
                         getServer().getOnlinePlayers().stream().map(Player::getName).forEach(options::add);
